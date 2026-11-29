@@ -405,6 +405,30 @@ a.btn{text-decoration:none}
 #view-feed input[type=text]:disabled::placeholder{color:transparent;-webkit-text-fill-color:transparent}
 #view-feed input[data-cow]:disabled{padding-left:0}
 #view-log input[data-cow]:not(:disabled),#view-feed input[data-cow]:not(:disabled){border-color:var(--green);background:var(--surface)}
+
+.xline{margin-top:12px;padding:12px;border:1px dashed var(--edge);border-radius:var(--r-md);background:var(--surface-2)}
+.xhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.xdel{border:0;background:transparent;color:var(--red);font-weight:600;cursor:pointer;padding:4px 6px}
+.sale.merged{display:block}
+.mhead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.mlines{margin-top:10px;padding:6px 12px;border-radius:var(--r-md);background:var(--surface-2)}
+.mline{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+.mline:first-child{border-top:0}
+.mline span:first-child{flex:1}
+.mamt{font-variant-numeric:tabular-nums;font-weight:600}
+
+.freqpill{background:var(--green-tint);color:var(--green-deep)}
+
+.acc-pad .salecard{background:transparent;border:0;box-shadow:none;padding:0;margin:0}
+.acc-pad #saleform{padding-top:12px}
+.fcard .mlines{margin:0}
+.fcard-acts .rcpt-btn{margin-right:auto}
+
+.infogrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.infocard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:14px;box-shadow:var(--shadow-sm)}
+.infocard h4{margin:0 0 8px;font:400 17px/1.25 var(--serif)}
+.infocard .formula{background:var(--green-tint);color:var(--green-deep);border-radius:10px;padding:8px 10px;font-weight:600;font-size:14px;margin-bottom:8px}
+.infocard ul{margin:0;padding-left:18px;color:var(--ink-soft);font-size:14px;display:grid;gap:4px}
 </style>
 </head>
 <body>
@@ -495,13 +519,13 @@ const state = {
   ready:false,
   cows:[], cereals:[], roles:[], milk:{}, milkPrices:{}, sales:[], loadedMonths:new Set(),
   settings:{milkPrice:70,milkStock:0,farmName:"",location:"",farmNotes:""},
-  salesDate:todayStr(), sale:{product:"milk",qty:"",time:"",query:"",open:false,hi:0}, editingAllocationId:null, costPeriod:"daily", costDate:todayStr(), costReport:null,
+  salesDate:todayStr(), sale:{product:"milk",qty:"",time:"",query:"",open:false,hi:0,extra:[]}, editingAllocationId:null, costPeriod:"daily", costDate:todayStr(), costReport:null,
   feed:{}, feedDraft:{}, careDate:todayStr(),
-  staff:[], land:{costPerAcre:0,acresHired:0}, lands:[], costLand:"all", costs:[], casual:{}, casualWorkers:[], casualDate:todayStr(), casualDraft:{},
+  staff:[], land:{costPerAcre:0,acresHired:0}, lands:[], annualCosts:[], costLand:"all", costs:[], casual:{}, casualWorkers:[], casualDate:todayStr(), casualDraft:{},
   members:{list:[],loaded:false,loading:false,error:""},
   section:"farm", tab:"log", date:todayStr(), month:todayStr().slice(0,7),
   shopQuery:"", herdQuery:"",
-  feedEditing:{}, milkEditing:{}, farmOpen:{}, receiptFile:null,
+  feedEditing:{}, milkEditing:{}, farmOpen:{"ms-sale":true}, receiptFile:null,
   draft:{}, saving:false, dlg:null
 };
 
@@ -579,6 +603,8 @@ function friendly(e){
   const m=(e&&e.message)||"", c=e&&e.code;
   const perm=c==="42501"||/row-level security|permission denied/i.test(m);
   if(c==="23505") return "That tag or name is already in use.";
+  if(c==="23514"&&/unit/i.test(m)) return "The database doesn't accept that unit yet. In Supabase, open SQL Editor, run the latest supabase-setup.sql, then reload this page.";
+  if(c==="23514") return "The database rejected one of the values ("+m+").";
   if(perm) return "You don't have permission for that. Ask an administrator to review your account access."+(m?" ("+m+")":"");
   if(/Invalid login credentials/i.test(m)) return "Email or password is incorrect.";
   if(/Email not confirmed/i.test(m)) return "Confirm your email first using the link we sent, then log in.";
@@ -601,7 +627,7 @@ function cowToRow(f){
     weight_kg:f.weight!==""?parseFloat(f.weight):null,health:f.health||null,notes:f.notes||null};
 }
 function cerealFromRow(r){ return {id:r.id,name:r.name,unit:r.unit||"kg",buyingPrice:Number(r.buying_price||0),price:Number(r.price_per_kg),qty:Number(r.qty_kg)}; }
-function saleFromRow(r){ return {id:r.id,kind:r.product_kind,cerealId:r.cereal_id,qty:Number(r.quantity),p:Number(r.price_per_unit),d:r.sold_on,ts:Date.parse(r.sold_at)||0,receipt:r.receipt_path||"",bp:(r.buying_price==null?null:Number(r.buying_price))}; }
+function saleFromRow(r){ return {id:r.id,kind:r.product_kind,cerealId:r.cereal_id,qty:Number(r.quantity),p:Number(r.price_per_unit),d:r.sold_on,ts:Date.parse(r.sold_at)||0,receipt:r.receipt_path||"",g:r.sale_group||null,bp:(r.buying_price==null?null:Number(r.buying_price))}; }
 // Cost of what was sold: buying price at the time of sale (falls back to today's buying price for older sales)
 function saleCost(x){ const bp=(x.bp!=null)?x.bp:((findCereal(x.cerealId)||{}).buyingPrice||0); return x.qty*bp; }
 function fmtClock(ts){ const d=new Date(ts); return pad(d.getHours())+":"+pad(d.getMinutes()); }
@@ -728,7 +754,11 @@ async function loadProfile(){
   state.admin=!!(p&&p.role==="admin");
 }
 function staffFromRow(r){ return {id:r.id,name:r.name,wage:Number(r.wage_amount),period:r.wage_period,active:r.active}; }
-function costFromRow(r){ return {id:r.id,category:r.category,description:r.description||"",amount:Number(r.amount),date:r.cost_date,landId:r.land_id||""}; }
+function costFromRow(r){ return {id:r.id,category:r.category,description:r.description||"",amount:Number(r.amount),date:r.cost_date,landId:r.land_id||"",freq:r.frequency||"monthly"}; }
+const FREQS=[["daily","Daily"],["weekly","Weekly"],["monthly","Monthly"],["annual","Once a year"]];
+function monthIdx(m){ const p=m.split("-").map(Number); return p[0]*12+p[1]-1; }
+// An annual expense is spread evenly: one twelfth in each of the 12 months starting from its date
+function annualShare(c,m){ const d=monthIdx(m)-monthIdx(monthOf(c.date)); return d>=0&&d<12?c.amount/12:0; }
 function landFromRow(r){ return {id:r.id,name:r.name,location:r.location||"",acres:Number(r.acres||0),costPerAcre:Number(r.cost_per_acre||0),notes:r.notes||""}; }
 function findLand(id){ return state.lands.find(l=>l.id===id); }
 function landHire(l){ return l.acres*l.costPerAcre; }
@@ -746,14 +776,15 @@ async function loadCore(){
       throw e;
     }
   }
-  const [cows, cereals, settings, roles, staff, land, lands] = await Promise.all([
+  const [cows, cereals, settings, roles, staff, land, lands, annual] = await Promise.all([
     one(run(sb.from("cows").select("*").order("tag"))),
     one(run(sb.from("cereals").select("*").order("name"))),
     one(run(sb.from("farm_settings").select("*").eq("id",1).maybeSingle())),
     one(loadRoles()),
     one(run(sb.from("staff").select("*").order("name"))),
     one(run(sb.from("land_settings").select("*").eq("id",1).maybeSingle())),
-    one(run(sb.from("farm_lands").select("*").order("name")))
+    one(run(sb.from("farm_lands").select("*").order("name"))),
+    one(run(sb.from("farm_costs").select("*").eq("frequency","annual").order("cost_date",{ascending:false})))
   ]);
   const required=[["Herd",cows],["Shop products",cereals],["Farm settings",settings]].filter(x=>!x[1].ok);
   if(required.length){
@@ -776,13 +807,14 @@ async function loadCore(){
   if(land.ok){ if(land.data) state.land={costPerAcre:Number(land.data.cost_per_acre),acresHired:Number(land.data.acres_hired)}; }
   else skipped.push("land");
   if(lands.ok) state.lands=lands.data.map(landFromRow); else { state.lands=[]; skipped.push("farm lands"); }
+  if(annual.ok) state.annualCosts=annual.data.map(costFromRow); else { state.annualCosts=[]; skipped.push("annual expenses"); }
   await loadProfile();
   try{
     const stock=await run(sb.rpc("refresh_milk_stock"));
     if(typeof stock==="number") state.settings.milkStock=stock;
   }catch(e){ /* older database without the RPC: keep the value read above */ }
   if(!skipped.length) return "";
-  const sample=(!roles.ok&&roles.error)||(!staff.ok&&staff.error)||(!land.ok&&land.error)||(!lands.ok&&lands.error);
+  const sample=(!roles.ok&&roles.error)||(!staff.ok&&staff.error)||(!land.ok&&land.error)||(!lands.ok&&lands.error)||(!annual.ok&&annual.error);
   return "Some records could not be loaded ("+skipped.join(", ")+"). "+friendly(sample);
 }
 async function loadMonth(m){
@@ -812,7 +844,7 @@ async function loadMonth(m){
   if(feed.ok) feed.data.forEach(r=>{ state.feed[r.cow_id+"|"+r.entry_date]={silage:Number(r.silage_kg),other:Number(r.other_fodder_kg),otherType:r.other_fodder_type||"",meal:Number(r.dairy_meal_kg),supplement:Number(r.supplement_kg),silageCost:Number(r.silage_cost_per_kg||0),otherCost:Number(r.other_fodder_cost_per_kg||0),mealCost:Number(r.dairy_meal_cost_per_kg||0),supplementCost:Number(r.supplement_cost_per_kg||0)}; });
   for(const k of Object.keys(state.casual)) if(k.slice(0,7)===m) delete state.casual[k];
   if(casual.ok) casual.data.forEach(r=>{ state.casual[r.work_date]={count:r.casual_count,wage:Number(r.daily_wage)}; });
-  if(costs.ok) state.costs=state.costs.filter(x=>monthOf(x.date)!==m).concat(costs.data.map(costFromRow));
+  if(costs.ok) state.costs=state.costs.filter(x=>monthOf(x.date)!==m).concat(costs.data.filter(r=>r.frequency!=="annual").map(costFromRow));
   if(workers.ok) state.casualWorkers=state.casualWorkers.filter(x=>monthOf(x.work_date)!==m).concat(workers.data||[]);
   state.loadedMonths.add(m);
   const skipped=[["feed",feed],["casual labour",casual],["costs",costs],["casual workers",workers]].filter(x=>!x[1].ok);
@@ -1066,9 +1098,9 @@ function resetToLogin(){
   VIEWS.forEach(t=>{ const v=$("#view-"+t); if(v) v.innerHTML=""; });
   state.user=null; state.profile=null; state.admin=false; state.ready=false; state.error="";
   state.cows=[]; state.cereals=[]; state.roles=[]; state.milk={}; state.milkPrices={}; state.sales=[]; state.loadedMonths=new Set();
-  state.settings={milkPrice:70,milkStock:0}; state.salesDate=todayStr(); state.sale={product:"milk",qty:"",time:"",query:"",open:false,hi:0};
+  state.settings={milkPrice:70,milkStock:0}; state.salesDate=todayStr(); state.sale={product:"milk",qty:"",time:"",query:"",open:false,hi:0,extra:[]};
   state.feed={}; state.feedDraft={}; state.careDate=todayStr();
-  state.staff=[]; state.land={costPerAcre:0,acresHired:0}; state.lands=[]; state.costLand="all"; state.costs=[]; state.casual={}; state.casualWorkers=[]; state.casualDate=todayStr(); state.casualDraft={};
+  state.staff=[]; state.land={costPerAcre:0,acresHired:0}; state.lands=[]; state.annualCosts=[]; state.costLand="all"; state.costs=[]; state.casual={}; state.casualWorkers=[]; state.casualDate=todayStr(); state.casualDraft={};
   state.members={list:[],loaded:false,loading:false,error:""};
   state.shopQuery=""; state.herdQuery=""; state.feedEditing={}; state.milkEditing={};
   state.draft={}; state.section="farm"; state.tab="log"; state.auth="out"; state.authTab="login";
@@ -1392,7 +1424,7 @@ async function saveFeed(){
 }
 
 /* ----- Balances ----- */
-const UNIT_WORD={kg:"kg",litre:"litre",piece:"piece",bag:"bag",bunch:"bunch",packet:"packet",L:"litre"};
+const UNIT_WORD={kg:"kg",litre:"litre",piece:"piece",bag:"bag",bunch:"bunch",packet:"packet",tray:"tray",L:"litre"};
 function unitWord(u){ return UNIT_WORD[u]||u; }
 // Stock value = buying price x quantity in stock
 function stockCost(r){ return Math.max(0,r.qty)*(r.buyingPrice||0); }
@@ -1604,7 +1636,7 @@ function casualDraftVal(field){
   if(k in state.casualDraft) return state.casualDraft[k];
   const v=casualNow()[field]; return v?String(v):"";
 }
-function findCost(id){ return state.costs.find(c=>c.id===id); }
+function findCost(id){ return state.costs.find(c=>c.id===id)||state.annualCosts.find(c=>c.id===id); }
 function findCasualWorker(id){ return state.casualWorkers.find(w=>w.id===id); }
 
 /* ----- Expenditure form, confirm and save (add + edit) ----- */
@@ -1613,6 +1645,7 @@ function costFormHTML(c){
     +'<div class="field"><label for="co-land">Farm land</label><select id="co-land"><option value="">Not tied to a land</option>'+state.lands.map(l=>'<option value="'+esc(l.id)+'"'+((c?c.landId:(state.dlg&&state.dlg.land)||"")===l.id?" selected":"")+'>'+esc(l.name)+'</option>').join("")+'</select>'
     +(state.lands.length?'':'<p class="sub" style="margin:6px 0 0">Add your lands in the Farm lands section to record costs against each one.</p>')+'</div>'
     +'<div class="field"><label for="co-cat">Category</label><select id="co-cat">'+COST_CATS.map(x=>'<option value="'+x[0]+'"'+(c&&c.category===x[0]?" selected":"")+'>'+x[1]+'</option>').join("")+'</select></div>'
+    +'<div class="field"><label for="co-freq">How often does it come?</label><select id="co-freq">'+FREQS.map(f=>'<option value="'+f[0]+'"'+((c?c.freq:(state.dlg&&state.dlg.freq)||"monthly")===f[0]?" selected":"")+'>'+f[1]+'</option>').join("")+'</select></div>'
     +'<div class="field"><label for="co-desc">Description <span class="hint">(optional)</span></label><input type="text" id="co-desc" maxlength="200" value="'+esc(c&&c.description)+'"></div>'
     +'<div class="grid2"><div class="field"><label for="co-amount">Amount <span class="hint">(KES)</span></label><input type="number" id="co-amount" inputmode="decimal" min="0" step="any" value="'+esc(c&&c.amount)+'"></div>'
     +'<div class="field"><label for="co-date">Date</label><input type="date" id="co-date" max="'+todayStr()+'" value="'+esc(c?c.date:todayStr())+'"></div></div></div>'
@@ -1632,7 +1665,7 @@ async function saveCost(){
   if(!(amount>0)) return showErr("formerr","Enter an amount above 0.");
   if(!date||date>todayStr()) return showErr("formerr","Enter a valid date, not in the future.");
   document.getElementById("formerr").hidden=true; formBusy(true,"Saving…");
-  const row={category:cat,description:desc||null,amount:round2(amount),cost_date:date,land_id:g("co-land")||null};
+  const row={category:cat,description:desc||null,amount:round2(amount),cost_date:date,land_id:g("co-land")||null,frequency:g("co-freq")||"monthly"};
   try{
     if(editing){
       needRows(await run(sb.from("farm_costs").update(row).eq("id",editing.id).select("id")));
@@ -1642,6 +1675,7 @@ async function saveCost(){
       await run(sb.from("farm_costs").insert(row));
       await loadMonth(monthOf(date));
     }
+    await loadCore();
     closeDlg(); toast(editing?"Expenditure updated":"Expenditure recorded"); scheduleRender();
   }catch(e){ showErr("formerr","Couldn't save. "+friendly(e)); formBusy(false,editing?"Save changes":"Add cost"); }
 }
@@ -1651,7 +1685,7 @@ async function deleteCost(){
   btn.disabled=true; btn.textContent="Removing…"; errEl.hidden=true;
   try{
     needRows(await run(sb.from("farm_costs").delete().eq("id",id).select("id")));
-    await Promise.all(Array.from(state.loadedMonths).map(loadMonth));
+    await loadCore(); await Promise.all(Array.from(state.loadedMonths).map(loadMonth));
     closeDlg(); toast("Expenditure removed"); scheduleRender();
   }catch(e){ errEl.textContent="Couldn't remove the cost. "+friendly(e); errEl.hidden=false; btn.disabled=false; btn.textContent="Remove"; }
 }
@@ -1747,7 +1781,7 @@ function landFormHTML(l){
     +'<div class="field"><label for="ld-name">Land name</label><input type="text" id="ld-name" maxlength="80" value="'+esc(l&&l.name)+'" placeholder="e.g. North paddock, Plot 2"></div>'
     +'<div class="field"><label for="ld-loc">Location <span class="hint">(optional)</span></label><input type="text" id="ld-loc" maxlength="120" value="'+esc(l&&l.location)+'"></div>'
     +'<div class="field"><label for="ld-acres">Acres</label><input type="number" id="ld-acres" inputmode="decimal" min="0" step="any" value="'+esc(l?l.acres:"")+'"></div>'
-    +'<div class="field"><label for="ld-cpa">Hire cost per acre <span class="hint">(KES, 0 if owned)</span></label><input type="number" id="ld-cpa" inputmode="decimal" min="0" step="any" value="'+esc(l?l.costPerAcre:0)+'"></div>'
+    +'<div class="field"><label for="ld-cpa">Annual rent per acre <span class="hint">(KES a year, 0 if owned)</span></label><input type="number" id="ld-cpa" inputmode="decimal" min="0" step="any" value="'+esc(l?l.costPerAcre:0)+'"></div>'
     +'<div class="field full"><label for="ld-notes">Notes <span class="hint">(optional)</span></label><textarea id="ld-notes" maxlength="500" placeholder="Crop, soil, access…">'+esc(l&&l.notes)+'</textarea></div></div>'
     +'<div class="error" id="formerr" role="alert" hidden></div>'
     +'<div class="actions">'+(l?'<button type="button" class="btn danger" data-act="land-ask-delete" data-id="'+esc(l.id)+'">Remove</button>':"")
@@ -1764,7 +1798,7 @@ async function saveLand(){
   const editing=state.dlg&&state.dlg.id?findLand(state.dlg.id):null;
   if(name.length<2||name.length>80) return showErr("formerr","Enter a name for this land (2 to 80 characters).");
   if(!(acres>=0)) return showErr("formerr","Enter the acres, 0 or more.");
-  if(!(cpa>=0)) return showErr("formerr","Enter the hire cost per acre, 0 or more.");
+  if(!(cpa>=0)) return showErr("formerr","Enter the annual rent per acre, 0 or more.");
   document.getElementById("formerr").hidden=true; formBusy(true,"Saving…");
   const row={name:name,location:loc||null,acres:round2(acres),cost_per_acre:round2(cpa),notes:notes||null};
   try{
@@ -1792,10 +1826,11 @@ function landChipsHTML(){
     +opts.map(o=>'<button type="button" class="chipbtn'+(cur===o[0]?" on":"")+'" data-act="cost-land-filter" data-id="'+esc(o[0])+'" aria-pressed="'+(cur===o[0])+'">'+esc(o[1])+'</button>').join("")+'</div>';
 }
 function landCardHTML(l,fin){
-  let spent=0, n=0; state.costs.forEach(c=>{ if(c.landId===l.id){ spent+=c.amount; n++; } });
-  return '<article class="fcard"><div class="fcard-top"><div><div class="nm">'+esc(l.name)+'</div><div class="meta">'+esc(l.location||"No location set")+'</div></div>'
+  let spent=0, n=0; state.costs.concat(state.annualCosts).forEach(c=>{ if(c.landId===l.id){ spent+=c.amount; n++; } });
+  return '<article class="fcard"><div class="fcard-top"><div><div class="nm">'+esc(l.name)+'</div><div class="meta">'+esc(l.location||"No location set")+' · rent a year</div></div>'
     +'<div class="amt">'+esc(fmtKES(landHire(l)))+'</div></div>'
-    +'<div class="fdesc">'+esc(fmtL(l.acres))+' acres × '+esc(fmtKES(l.costPerAcre))+' per acre (hire)</div>'
+    +'<div class="fdesc">'+esc(fmtL(l.acres))+' acres × '+esc(fmtKES(l.costPerAcre))+' annual rent per acre</div>'
+    +'<div class="fdesc">About <b>'+esc(fmtKES(landHire(l)/12))+'</b> a month</div>'
     +'<div class="fdesc">Expenditures: <b>'+esc(fmtKES(spent))+'</b> in '+n+(n===1?" record":" records")+'</div>'
     +(l.notes?'<div class="fdesc">'+esc(l.notes)+'</div>':'')
     +(fin?'<div class="fcard-acts"><button class="btn ghost small" data-act="cost-add" data-land="'+esc(l.id)+'">Add cost</button><button class="btn ghost small" data-act="land-edit" data-id="'+esc(l.id)+'">Edit</button><button class="btn danger small" data-act="land-ask-delete" data-id="'+esc(l.id)+'">Remove</button></div>':'')+'</article>';
@@ -1803,6 +1838,10 @@ function landCardHTML(l,fin){
 
 /* ----- Farm costs page: expandable list of sections, each with cards ----- */
 const ACC_ICONS={
+  "ms-sale":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s6 6.5 6 11a6 6 0 01-12 0c0-4.5 6-11 6-11z"/></svg>',
+  "ms-use":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v6M12 10L5 19M12 10l7 9M5 19v-3M5 19h3M19 19v-3M19 19h-3"/></svg>',
+  "ms-day":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M8 14h8M8 17h5"/></svg>',
+  annual:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
   inputs:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v12H3z"/><path d="M3 7l3-4h12l3 4"/><circle cx="16" cy="13" r="1.6"/></svg>',
   staff:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 010 6.8M18 14.4c2.2.6 3.5 2.4 3.5 5.6"/></svg>',
   casual:'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -1816,9 +1855,10 @@ function accItemHTML(key,title,summary,body){
     +'<div class="acc-body"><div class="acc-inner"><div class="acc-pad">'+body+'</div></div></div></div>';
 }
 function costCardHTML(c,fin){
-  return '<article class="fcard"><div class="fcard-top"><div><span class="pill catpill">'+esc(label(COST_CATS,c.category))+'</span><div class="meta" style="margin-top:6px">'+esc(fmtDate(c.date))+' · '+esc((findLand(c.landId)||{}).name||"No land")+'</div></div>'
+  return '<article class="fcard"><div class="fcard-top"><div><span class="pill catpill">'+esc(label(COST_CATS,c.category))+'</span> <span class="pill freqpill">'+esc(label(FREQS,c.freq))+'</span><div class="meta" style="margin-top:6px">'+esc(fmtDate(c.date))+' · '+esc((findLand(c.landId)||{}).name||"No land")+'</div></div>'
     +'<div class="amt">'+esc(fmtKES(c.amount))+'</div></div>'
     +(c.description?'<div class="fdesc">'+esc(c.description)+'</div>':'')
+    +(c.freq==="annual"?'<div class="fdesc">Counts <b>'+esc(fmtKES(c.amount/12))+'</b> a month for 12 months</div>':'')
     +(fin?'<div class="fcard-acts"><button class="btn ghost small" data-act="cost-edit" data-id="'+esc(c.id)+'">Edit</button><button class="btn danger small" data-act="cost-ask-delete" data-id="'+esc(c.id)+'">Remove</button></div>':'')+'</article>';
 }
 function casualCardHTML(w,fin){
@@ -1844,12 +1884,22 @@ function renderFarm(){
     +'<div class="idcard"><div class="idrow"><div><div class="meta">Farm name</div><div class="nm">'+esc(nm||"Not set")+'</div></div>'
     +'<div><div class="meta">Location</div><div class="nm">'+esc(loc||"Not set")+'</div></div></div>'
     +(notes?'<div class="idnotes"><div class="meta">Notes</div><div>'+esc(notes)+'</div></div>':'')+'</div>'
-    +'<div class="subhead"><h4>Expenditure records</h4>'+(fin?'<button class="btn small" data-act="cost-add" data-land="'+(lf!=="all"&&lf!=="none"?esc(lf):"")+'">Add expenditure</button>':'')+'</div>'
+    +'<div class="subhead"><h4>Recurring expenses</h4>'+(fin?'<button class="btn small" data-act="cost-add" data-freq="monthly" data-land="'+(lf!=="all"&&lf!=="none"?esc(lf):"")+'">Add expenditure</button>':'')+'</div>'
     +landChipsHTML()
-    +'<p class="sub" style="margin:-4px 0 12px">Seeds, land preparation, fertilizer, manure, herbicides, pesticides, veterinary, transport, equipment, utilities, feed and any other cost, each recorded on its own.</p>';
-  if(!costs.length) b+='<div class="emptycard">No costs recorded yet.</div>';
+    +'<p class="sub" style="margin:-4px 0 12px">Inputs and costs that come daily, weekly or monthly: seeds, fertilizer, veterinary, transport, utilities, feed and so on. Each is counted in the month it was paid.</p>';
+  if(!costs.length) b+='<div class="emptycard">No recurring expenses recorded yet.</div>';
   else b+='<div class="cardgrid">'+costs.map(c=>costCardHTML(c,fin)).join("")+'</div><p class="sumline">Total (loaded months): <b>'+fmtKES(costTotal)+'</b></p>';
   html+=accItemHTML("inputs","Inputs & farm expenditures",esc(state.settings.farmName?state.settings.farmName+" · ":"")+costs.length+(costs.length===1?" record":" records")+" · "+esc(fmtKES(costTotal)),b);
+
+  // 1b. Annual expenses (come once a year)
+  const annuals=state.annualCosts.filter(c=>lf==="all"||(lf==="none"?!c.landId:c.landId===lf)).sort((a,b)=>b.date<a.date?-1:b.date>a.date?1:0);
+  let annTotal=0; annuals.forEach(c=>annTotal+=c.amount);
+  let ab='<div class="subhead"><h4>Expenses that come once a year</h4>'+(fin?'<button class="btn small" data-act="cost-add" data-freq="annual" data-land="'+(lf!=="all"&&lf!=="none"?esc(lf):"")+'">Add annual expense</button>':'')+'</div>'
+    +landChipsHTML()
+    +'<p class="sub" style="margin:-4px 0 12px">Licences, insurance, annual subscriptions, yearly repairs and similar. In the profit margins, each one counts as a twelfth per month over the 12 months from its date.</p>';
+  if(!annuals.length) ab+='<div class="emptycard">No annual expenses recorded yet.</div>';
+  else ab+='<div class="cardgrid">'+annuals.map(c=>costCardHTML(c,fin)).join("")+'</div><p class="sumline">Total a year: <b>'+fmtKES(annTotal)+'</b> · about '+fmtKES(annTotal/12)+' a month</p>';
+  html+=accItemHTML("annual","Annual expenses",annuals.length+(annuals.length===1?" record":" records")+" · "+esc(fmtKES(annTotal))+" a year",ab);
 
   // 2. Permanent staff
   let monthly=0, daily=0; state.staff.forEach(s=>{ if(s.period==="daily") daily+=s.wage; else monthly+=s.wage; });
@@ -1871,12 +1921,12 @@ function renderFarm(){
 
   // 4. Farm lands
   const totAcres=state.lands.reduce((x,l)=>x+l.acres,0), totHire=totalLandHire();
-  b='<div class="subhead"><h4>Your lands</h4>'+(fin?'<button class="btn small" data-act="land-add">Add land</button>':'')+'</div>'
+  b='<div class="subhead"><h4>Your lands (annual rent)</h4>'+(fin?'<button class="btn small" data-act="land-add">Add land</button>':'')+'</div>'
     +(state.lands.length
       ?'<div class="cardgrid">'+state.lands.map(l=>landCardHTML(l,fin)).join("")+'</div>'
-        +'<div class="cardgrid tiles" style="margin-top:12px"><div class="fcard"><div class="meta">Total acres</div><div class="amt">'+esc(fmtL(totAcres))+'</div></div><div class="fcard hl"><div class="meta">Total land hire</div><div class="amt">'+esc(fmtKES(totHire))+'</div></div></div>'
+        +'<div class="cardgrid tiles" style="margin-top:12px"><div class="fcard"><div class="meta">Total acres</div><div class="amt">'+esc(fmtL(totAcres))+'</div></div><div class="fcard hl"><div class="meta">Total annual rent</div><div class="amt">'+esc(fmtKES(totHire))+'</div></div></div>'
       :'<div class="emptycard">No lands added yet. Add each piece of land to record its costs separately.</div>');
-  html+=accItemHTML("land","Farm lands",state.lands.length+(state.lands.length===1?" land":" lands")+" · "+esc(fmtL(totAcres))+" acres · "+esc(fmtKES(totHire)),b);
+  html+=accItemHTML("land","Farm lands",state.lands.length+(state.lands.length===1?" land":" lands")+" · "+esc(fmtL(totAcres))+" acres · "+esc(fmtKES(totHire))+" rent a year",b);
 
   html+='</div>';
   el.innerHTML=html;
@@ -1897,6 +1947,13 @@ function selectedProduct(){
   return l.find(p=>p.value===state.sale.product)||null;
 }
 
+function farmMilkSalesHTML(formHTML,allocHTML){
+  return '<div id="milk-balance-summary"></div><div class="acc">'
+    +accItemHTML("ms-sale","Record a milk sale","Every sale needs a receipt photo",formHTML)
+    +accItemHTML("ms-use","Milk use and distribution",'<span id="ms-use-sum">Spoilt, home use, calves, co-op and direct sales</span>','<p class="sub" style="margin:0 0 12px">Record spoilt milk, home or staff use, calf milk, co-op deliveries and direct sales.</p>'+allocHTML)
+    +accItemHTML("ms-day","Sales for the day",'<span id="ms-day-sum">Loading…</span>','<div id="dailybody"></div>')
+    +'</div>';
+}
 function renderDaily(){
   const el=$("#view-daily");
   if(!state.ready){ el.innerHTML=""; return; }
@@ -1905,19 +1962,23 @@ function renderDaily(){
   if(el.dataset.built!==key||!el.querySelector("#dailybody")){
     if(!state.sale.time) state.sale.time=nowClock();
     state.sale.product=inShop?state.sale.product:"milk";
-    el.innerHTML='<div class="logbar"><div><h2>'+(inShop?"Shop sales":"Milk sales")+'</h2><p class="sub">'
+    const hdr='<div class="logbar"><div><h2>'+(inShop?"Shop sales":"Milk sales")+'</h2><p class="sub">'
       +(inShop?"Record what was sold at the shop, and when.":"Record milk sold, and when.")+' Each sale lowers the stock. '+(inShop?"Sales for past days need a receipt photo.":"Every milk sale needs a receipt photo.")+'</p></div>'
-      +'<div class="field"><label for="dailydate">Date</label><input type="date" id="dailydate" max="'+todayStr()+'"></div></div>'
-      +'<form id="saleform" class="salecard" novalidate><div class="grid3">'
+      +'<div class="field"><label for="dailydate">Date</label><input type="date" id="dailydate" max="'+todayStr()+'"></div></div>';
+    const formHTML='<form id="saleform" class="salecard" novalidate><div class="grid3">'
       +(inShop?'<div class="field"><label for="s-product-search">Product</label><div class="combo" id="s-product-combo"><input type="search" id="s-product-search" placeholder="Search or choose a product…" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="s-product-menu"><button type="button" class="combo-caret" data-act="toggle-product-menu" aria-label="Show products" tabindex="-1">▾</button><div class="combo-menu" id="s-product-menu" role="listbox" hidden></div></div></div>':'')
       +'<div class="field"><label for="s-qty">Quantity <span class="hint" id="s-unit"></span></label><input type="number" id="s-qty" inputmode="decimal" min="0" step="any" placeholder="0"></div>'
       +'<div class="field"><label for="s-time">Time of sale</label><input type="time" id="s-time"></div></div>'
+      +'<div class="extralines" id="sale-extra"></div>'
+      +'<button type="button" class="btn ghost small" data-act="add-sale-line" style="margin-top:12px">+ Add sale at a different price</button>'
       +'<div class="field" id="receipt-field" hidden style="margin-top:14px">'+receiptFieldHTML()+'</div>'
       +'<div class="saleinfo" id="saleinfo"></div><div class="error" id="saleerr" role="alert" hidden></div>'
-      +'<button type="submit" class="btn" id="salebtn">Record sale</button></form>'
-      +'<div id="salenote"></div>'+(inShop?"":'<div class="salecard"><h3 class="sec" style="margin-top:0">Milk use and distribution</h3><p class="sub">Record spoilt milk, home/staff use, calf milk, co-op deliveries and direct sales.</p><form id="allocform" novalidate><input type="hidden" id="alloc-id"><div class="grid2"><div class="field"><label for="alloc-type">Destination</label><select id="alloc-type"><option value="spoilt">Spoilt milk</option><option value="home_staff">Home / staff use</option><option value="calves">Calves</option><option value="coop">Sold to co-op society</option><option value="direct">Sold directly to end user</option></select></div><div class="field"><label for="alloc-qty">Quantity (litres)</label><input id="alloc-qty" type="number" min="0.01" step="any" required></div><div class="field"><label for="alloc-price">Price per litre (KES)</label><input id="alloc-price" type="number" min="0" step="any" value="'+esc(milkPrice())+'"'+(state.admin?"":" disabled")+'></div><div class="field"><label for="alloc-customer">Buyer / notes</label><input id="alloc-customer" type="text" maxlength="200" placeholder="Co-op, customer, or notes"></div></div><div class="error" id="allocerr" hidden></div><div class="pactions"><button class="btn" type="submit" id="alloc-save">Save milk allocation</button><button class="btn ghost" type="button" id="alloc-cancel" data-act="cancel-allocation-edit" hidden>Cancel edit</button></div></form><div id="milk-balance-summary" class="note" style="margin-top:12px"></div><div id="alloc-history"></div></div>')+'<div id="dailybody"></div>';
+      +'<button type="submit" class="btn" id="salebtn">Record sale</button></form>'+'<div id="salenote"></div>';
+    const allocHTML=inShop?"":'<form id="allocform" novalidate><input type="hidden" id="alloc-id"><div class="grid2"><div class="field"><label for="alloc-type">Destination</label><select id="alloc-type"><option value="spoilt">Spoilt milk</option><option value="home_staff">Home / staff use</option><option value="calves">Calves</option><option value="coop">Sold to co-op society</option><option value="direct">Sold directly to end user</option></select></div><div class="field"><label for="alloc-qty">Quantity (litres)</label><input id="alloc-qty" type="number" min="0.01" step="any" required></div><div class="field"><label for="alloc-price">Price per litre (KES)</label><input id="alloc-price" type="number" min="0" step="any" value="'+esc(milkPrice())+'"'+(state.admin?"":" disabled")+'></div><div class="field"><label for="alloc-customer">Buyer / notes</label><input id="alloc-customer" type="text" maxlength="200" placeholder="Co-op, customer, or notes"></div></div><div class="error" id="allocerr" hidden></div><div class="pactions"><button class="btn" type="submit" id="alloc-save">Save milk allocation</button><button class="btn ghost" type="button" id="alloc-cancel" data-act="cancel-allocation-edit" hidden>Cancel edit</button></div></form>'+'<div id="alloc-history"></div>';
+    el.innerHTML=hdr+(inShop?formHTML+'<div id="dailybody"></div>':farmMilkSalesHTML(formHTML,allocHTML));
     $("#dailydate").value=state.salesDate;
     $("#s-qty").value=state.sale.qty; $("#s-time").value=state.sale.time;
+    renderExtraLines();
     el.dataset.built=key;
   }
   ensureMonth(monthOf(state.salesDate));
@@ -1930,7 +1991,15 @@ async function loadMilkAllocations(){
   const box=$("#alloc-history"); if(!box||!state.ready) return;
   try{
     const rows=await run(sb.from("milk_allocations").select("*").eq("allocation_date",state.salesDate).order("created_at",{ascending:false}));
-    box.innerHTML=rows.length?'<div class="scroll" style="margin-top:12px"><table><thead><tr><th>Destination</th><th>Litres</th><th>Price/L</th><th>Buyer / notes</th><th>Actions</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(({spoilt:"Spoilt",home_staff:"Home/staff",calves:"Calves",coop:"Co-op",direct:"Direct sale"})[r.allocation_type]||r.allocation_type)+'</td><td>'+fmtL(Number(r.quantity_litres))+'</td><td>'+fmtKES(Number(r.price_per_litre))+'</td><td>'+esc(r.customer||r.notes||"—")+'</td><td><div class="pactions"><button class="btn ghost small" data-act="edit-allocation" data-id="'+esc(r.id)+'" data-type="'+esc(r.allocation_type)+'" data-qty="'+esc(r.quantity_litres)+'" data-price="'+esc(r.price_per_litre)+'" data-customer="'+esc(r.customer||"")+'">Edit</button><button class="btn danger small" data-act="delete-allocation" data-id="'+esc(r.id)+'">Delete</button></div></td></tr>').join('')+'</tbody></table></div>':'<p class="sub" style="margin-top:12px">No milk allocations recorded for this date.</p>';
+    state.allocRows=rows;
+    const WORDS={spoilt:"Spoilt",home_staff:"Home / staff",calves:"Calves",coop:"Co-op",direct:"Direct sale"};
+    const tot=rows.reduce((x,r)=>x+Number(r.quantity_litres||0),0);
+    const sum=$("#ms-use-sum"); if(sum) sum.textContent=rows.length?rows.length+(rows.length===1?" record":" records")+" · "+fmtL(tot)+" L on "+fmtDate(state.salesDate,{day:"numeric",month:"short"}):"Nothing recorded on "+fmtDate(state.salesDate,{day:"numeric",month:"short"});
+    box.innerHTML='<div class="subhead"><h4>Recorded on '+esc(fmtDate(state.salesDate,{day:"numeric",month:"short",year:"numeric"}))+'</h4></div>'
+      +(rows.length?'<div class="cardgrid">'+rows.map(r=>'<article class="fcard"><div class="fcard-top"><div><span class="pill catpill">'+esc(WORDS[r.allocation_type]||r.allocation_type)+'</span><div class="meta" style="margin-top:6px">'+esc(r.customer||r.notes||"No buyer or notes")+'</div></div><div class="amt">'+esc(fmtL(Number(r.quantity_litres)))+' L</div></div>'
+        +'<div class="fdesc">At '+esc(fmtKES(Number(r.price_per_litre)))+' a litre · '+esc(fmtKES(Number(r.quantity_litres)*Number(r.price_per_litre)))+'</div>'
+        +'<div class="fcard-acts"><button class="btn ghost small" data-act="edit-allocation" data-id="'+esc(r.id)+'">Edit</button><button class="btn danger small" data-act="delete-allocation" data-id="'+esc(r.id)+'">Remove</button></div></article>').join("")+'</div>'
+        :'<div class="emptycard">No milk allocations recorded for this date.</div>');
   }catch(e){ box.innerHTML='<p class="sub">Milk allocation history is unavailable. Run the updated SQL setup first.</p>'; }
 }
 function resetAllocationForm(){
@@ -1973,9 +2042,13 @@ async function loadMilkBalanceSummary(){
     const sold=(sales||[]).reduce((a,r)=>a+Number(r.quantity||0),0);
     const available=Math.max(0,round2(produced-used-sold));
     if(d===todayStr()) state.settings.milkStock=available;
-    box.innerHTML='<b>Milk balance for '+esc(fmtDate(d))+'</b><br>Produced by all cows: '+fmtL(produced)+' L · Allocated / used: '+fmtL(used)+' L · Recorded milk sales: '+fmtL(sold)+' L<br><strong>Available to sell: '+fmtL(available)+' L</strong>';
+    box.innerHTML='<div class="subhead"><h4>Milk balance for '+esc(fmtDate(d))+'</h4></div><div class="cardgrid tiles" style="margin-bottom:16px">'
+      +'<div class="fcard"><div class="meta">Produced</div><div class="amt">'+fmtL(produced)+' L</div></div>'
+      +'<div class="fcard"><div class="meta">Allocated / used</div><div class="amt">'+fmtL(used)+' L</div></div>'
+      +'<div class="fcard"><div class="meta">Sold</div><div class="amt">'+fmtL(sold)+' L</div></div>'
+      +'<div class="fcard hl"><div class="meta">Available to sell</div><div class="amt">'+fmtL(available)+' L</div></div></div>';
     if(d===todayStr()&&state.tab==="balances"&&state.section==="farm") renderBalances();
-  }catch(e){ box.textContent="Automatic milk balance is unavailable. Check the database permissions and SQL setup."; }
+  }catch(e){ box.innerHTML='<div class="note">Automatic milk balance is unavailable. Check the database permissions and SQL setup.</div>'; }
 }
 async function saveMilkAllocation(e){
   e.preventDefault();
@@ -1994,6 +2067,28 @@ async function saveMilkAllocation(e){
     }
     resetAllocationForm(); await loadMilkAllocations(); await loadMilkBalanceSummary();
   }catch(ex){err.textContent="Couldn't save allocation. "+friendly(ex);err.hidden=false;}
+}
+const ALLOC_TYPES=[["spoilt","Spoilt milk"],["home_staff","Home / staff use"],["calves","Calves"],["coop","Sold to co-op society"],["direct","Sold directly to end user"]];
+function allocEditHTML(r){
+  return '<div class="dlg"><h2 style="margin-bottom:14px">Edit milk use</h2><form id="alloceditform" novalidate><div class="grid2">'
+    +'<div class="field"><label for="ae-type">Destination</label><select id="ae-type">'+ALLOC_TYPES.map(t=>'<option value="'+t[0]+'"'+(r.allocation_type===t[0]?" selected":"")+'>'+t[1]+'</option>').join("")+'</select></div>'
+    +'<div class="field"><label for="ae-qty">Quantity <span class="hint">(litres)</span></label><input type="number" id="ae-qty" inputmode="decimal" min="0.01" step="any" value="'+esc(r.quantity_litres)+'"></div>'
+    +'<div class="field"><label for="ae-price">Price per litre <span class="hint">(KES)</span></label><input type="number" id="ae-price" inputmode="decimal" min="0" step="any" value="'+esc(r.price_per_litre)+'"'+(state.admin?"":" disabled")+'></div>'
+    +'<div class="field"><label for="ae-customer">Buyer / notes</label><input type="text" id="ae-customer" maxlength="200" value="'+esc(r.customer||"")+'" placeholder="Co-op, customer, or notes"></div></div>'
+    +'<div class="error" id="formerr" role="alert" hidden></div>'
+    +'<div class="actions"><button type="button" class="btn ghost" data-act="close">Cancel</button><button type="submit" class="btn" id="formsave">Save changes</button></div></form></div>';
+}
+async function saveAllocEdit(){
+  const id=state.dlg&&state.dlg.id; if(!id) return;
+  const type=document.getElementById("ae-type").value, qty=Number(document.getElementById("ae-qty").value), price=Number(document.getElementById("ae-price").value), customer=document.getElementById("ae-customer").value.trim();
+  if(!(qty>0)) return showErr("formerr","Enter a quantity above zero.");
+  if(!(price>=0)) return showErr("formerr","Enter a price of zero or more.");
+  document.getElementById("formerr").hidden=true; formBusy(true,"Saving…");
+  try{
+    needRows(await run(sb.from("milk_allocations").update({allocation_type:type,quantity_litres:round2(qty),price_per_litre:round2(price),customer:customer||null,updated_at:new Date().toISOString()}).eq("id",id).select("id")));
+    closeDlg(); toast("Milk use updated");
+    await loadMilkAllocations(); await loadMilkBalanceSummary();
+  }catch(e){ showErr("formerr","Couldn't save. "+friendly(e)); formBusy(false,"Save changes"); }
 }
 async function deleteMilkAllocation(id){
   try{await run(sb.from("milk_allocations").delete().eq("id",id));toast("Allocation removed");await loadMilkAllocations();await loadMilkBalanceSummary();}
@@ -2054,20 +2149,38 @@ function refreshSaleForm(){
   }
   updateSaleInfo();
 }
+/* ----- Extra sale lines: same product and receipt, a different price ----- */
+function renderExtraLines(){
+  const box=$("#sale-extra"); if(!box) return;
+  const p=selectedProduct(), word=p?unitWord(p.unit):"unit";
+  box.innerHTML=state.sale.extra.map((l,i)=>'<div class="xline"><div class="xhead"><b>Another price</b><button type="button" class="xdel" data-act="remove-sale-line" data-i="'+i+'" aria-label="Remove this price line">Remove</button></div>'
+    +'<div class="grid2"><div class="field"><label for="xq-'+i+'">Quantity <span class="hint">('+esc(word)+')</span></label><input type="number" id="xq-'+i+'" data-xl="'+i+'" data-xf="qty" inputmode="decimal" min="0" step="any" placeholder="0" value="'+esc(l.qty)+'"></div>'
+    +'<div class="field"><label for="xp-'+i+'">Price per '+esc(word)+' <span class="hint">(KES)</span></label><input type="number" id="xp-'+i+'" data-xl="'+i+'" data-xf="price" inputmode="decimal" min="0" step="any" placeholder="'+(p?esc(p.price):"0")+'" value="'+esc(l.price)+'"></div></div></div>').join("");
+}
+// Every line of the sale: the main one at the normal price, then the extra prices
+function saleLines(){
+  const p=selectedProduct(), out=[];
+  const n=parseFloat(state.sale.qty);
+  if(p&&n>0) out.push({qty:n,price:p.price,main:true});
+  state.sale.extra.forEach(l=>{ const q=parseFloat(l.qty); if(q>0) out.push({qty:q,price:l.price===""?NaN:parseFloat(l.price),main:false}); });
+  return out;
+}
 function updateSaleInfo(){
   const info=$("#saleinfo"); if(!info) return;
   const p=selectedProduct(); if(!p){ info.textContent=""; return; }
   const n=parseFloat(state.sale.qty), word=unitWord(p.unit);
   const isToday=state.salesDate===todayStr();
   $("#s-unit").textContent="("+word+")";
+  const xb=$("#sale-extra"); if(xb&&xb.dataset.prod!==state.sale.product){ xb.dataset.prod=state.sale.product; renderExtraLines(); }
   let stockBit="";
   if(p.kind==="milk"&&!isToday){
     stockBit="Past-day milk sale — does not change today's live stock.";
   } else {
     stockBit=p.qty>0?fmtL(p.qty)+" "+p.unit+" left in stock.":"Out of stock.";
   }
+  const lines=saleLines(), totQty=lines.reduce((a,l)=>a+l.qty,0), totAmt=lines.reduce((a,l)=>a+(isFinite(l.price)?l.qty*l.price:0),0);
   info.innerHTML=esc(fmtKES(p.price)+" a "+word+". "+stockBit)
-    +(isFinite(n)&&n>0?' Amount: <b>'+esc(fmtKES(n*p.price))+'</b>':"");
+    +(totQty>0?' '+(lines.length>1?lines.length+' price lines, '+esc(fmtL(totQty))+' '+esc(word)+'. Total: ':'Amount: ')+'<b>'+esc(fmtKES(totAmt))+'</b>':"");
 }
 function renderDailyBody(){
   const body=$("#dailybody"); if(!body) return;
@@ -2075,20 +2188,47 @@ function renderDailyBody(){
   if(!state.loadedMonths.has(monthOf(d))){ body.innerHTML='<div class="note">Loading…</div>'; return; }
   const day=state.sales.filter(x=>x.d===d&&x.kind===wantKind).sort((a,b)=>a.ts-b.ts);
   const label=fmtDate(d,{weekday:"long",day:"numeric",month:"long"});
-  if(!day.length){ body.innerHTML='<div class="ledger"><div class="empty"><p>No sales recorded on '+esc(label)+'.</p></div></div>'; return; }
+  if(!day.length){
+    const sum=$("#ms-day-sum"); if(sum) sum.textContent="No sales on "+fmtDate(d,{day:"numeric",month:"short"});
+    body.innerHTML=state.section==="farm"?'<div class="emptycard">No sales recorded on '+esc(label)+'.</div>':'<div class="ledger"><div class="empty"><p>No sales recorded on '+esc(label)+'.</p></div></div>'; return; }
   let total=0; const agg={};
   day.forEach(x=>{
     const amt=x.qty*x.p; total+=amt;
     const key=x.kind==="milk"?"milk":x.cerealId;
     const a=agg[key]||(agg[key]={name:productName(x),unit:productUnit(x),qty:0,amt:0}); a.qty+=x.qty; a.amt+=amt;
   });
+  // Lines recorded together share a group id and show as one merged sale
+  const groups=[], byG={};
+  day.forEach(x=>{ if(x.g){ if(!byG[x.g]){ byG[x.g]=[]; groups.push(byG[x.g]); } byG[x.g].push(x); } else groups.push([x]); });
+  if(state.section==="farm"){
+    const q=day.reduce((a,y)=>a+y.qty,0);
+    const sum=$("#ms-day-sum"); if(sum) sum.textContent=groups.length+(groups.length===1?" sale":" sales")+" · "+fmtL(q)+" L · "+fmtKES(total);
+    body.innerHTML='<div class="cardgrid">'+groups.map(g=>{
+      const x=g[0], rm=y=>can("remove_sales")?'<button class="btn danger small" data-act="remove-sale" data-id="'+esc(y.id)+'" aria-label="Remove this milk sale">Remove</button>':"";
+      const rc=x.receipt?'<button class="rcpt-btn" data-act="view-receipt" data-path="'+esc(x.receipt)+'" data-sale="'+esc(x.id)+'" aria-label="View receipt">'+RC_ICON+'Receipt</button>':'<span class="pill due">No receipt</span>';
+      const gq=g.reduce((a,y)=>a+y.qty,0), amt=g.reduce((a,y)=>a+y.qty*y.p,0);
+      return '<article class="fcard"><div class="fcard-top"><div><span class="pill catpill">'+esc(fmtClock(x.ts))+'</span><div class="nm" style="margin-top:6px">'+esc(fmtL(gq))+' L of milk</div>'
+        +'<div class="meta">'+(g.length>1?g.length+' prices, one receipt':'at '+esc(fmtKES(x.p))+' a L')+'</div></div><div class="amt">'+esc(fmtKES(amt))+'</div></div>'
+        +(g.length>1?'<div class="mlines">'+g.map(y=>'<div class="mline"><span>'+esc(fmtL(y.qty))+' L at '+esc(fmtKES(y.p))+'</span><span class="mamt">'+esc(fmtKES(y.qty*y.p))+'</span>'+rm(y)+'</div>').join("")+'</div>':'')
+        +'<div class="fcard-acts">'+rc+(g.length===1?rm(x):'')+'</div></article>';
+    }).join("")+'</div>'
+    +'<div class="cardgrid tiles" style="margin-top:12px"><div class="fcard"><div class="meta">Litres sold</div><div class="amt">'+esc(fmtL(q))+' L</div></div><div class="fcard hl"><div class="meta">Total sales</div><div class="amt">'+esc(fmtKES(total))+'</div></div></div>';
+    return;
+  }
   let html='<p class="sumline">Sales on '+esc(label)+': <b>'+esc(fmtKES(total))+'</b> from '
-    +day.length+(day.length===1?" sale":" sales")+'.</p>';
-  html+='<h3 class="sec" style="margin-top:0">Sales by time</h3><div class="ledger">'+day.map(x=>{
-    const unit=productUnit(x), nm=productName(x);
+    +groups.length+(groups.length===1?" sale":" sales")+'.</p>';
+  html+='<h3 class="sec" style="margin-top:0">Sales by time</h3><div class="ledger">'+groups.map(g=>{
+    const x=g[0], unit=productUnit(x), nm=productName(x);
     const receiptBtn=x.receipt?'<button class="rcpt-btn" data-act="view-receipt" data-path="'+esc(x.receipt)+'" data-sale="'+esc(x.id)+'" aria-label="View receipt">'+RC_ICON+'Receipt</button>':(x.kind==="milk"?'<span class="pill due">No receipt</span>':"");
-    return '<div class="sale"><div><div class="nm">'+esc(fmtClock(x.ts))+', '+esc(fmtL(x.qty))+' '+unit+' of '+esc(nm)+'</div><div class="meta">at '+esc(fmtKES(x.p))+' a '+unit+'</div></div>'
-      +'<div class="saleamt">'+esc(fmtKES(x.qty*x.p))+receiptBtn+(can("remove_sales")?'<button class="btn ghost small" data-act="remove-sale" data-id="'+esc(x.id)+'" aria-label="Remove sale of '+esc(fmtL(x.qty))+' '+unit+' of '+esc(nm)+'">Remove</button>':"")+'</div></div>';
+    const rm=(y)=>can("remove_sales")?'<button class="btn ghost small" data-act="remove-sale" data-id="'+esc(y.id)+'" aria-label="Remove sale of '+esc(fmtL(y.qty))+' '+unit+' of '+esc(nm)+'">Remove</button>':"";
+    if(g.length===1){
+      return '<div class="sale"><div><div class="nm">'+esc(fmtClock(x.ts))+', '+esc(fmtL(x.qty))+' '+unit+' of '+esc(nm)+'</div><div class="meta">at '+esc(fmtKES(x.p))+' a '+unit+'</div></div>'
+        +'<div class="saleamt">'+esc(fmtKES(x.qty*x.p))+receiptBtn+rm(x)+'</div></div>';
+    }
+    const q=g.reduce((a,y)=>a+y.qty,0), amt=g.reduce((a,y)=>a+y.qty*y.p,0);
+    return '<div class="sale merged"><div class="mhead"><div><div class="nm">'+esc(fmtClock(x.ts))+', '+esc(fmtL(q))+' '+unit+' of '+esc(nm)+'</div><div class="meta">'+g.length+' prices, one receipt</div></div>'
+      +'<div class="saleamt"><b>'+esc(fmtKES(amt))+'</b>'+receiptBtn+'</div></div>'
+      +'<div class="mlines">'+g.map(y=>'<div class="mline"><span>'+esc(fmtL(y.qty))+' '+unit+' at '+esc(fmtKES(y.p))+'</span><span class="mamt">'+esc(fmtKES(y.qty*y.p))+'</span>'+rm(y)+'</div>').join("")+'</div></div>';
   }).join("")+'</div>';
   html+='<h3 class="sec">Totals by product</h3><div class="scroll"><table><thead><tr><th>Product</th><th>Quantity sold</th><th>Amount</th></tr></thead><tbody>'
     +Object.keys(agg).map(k=>{ const a=agg[k]; return '<tr><td>'+esc(a.name)+'</td><td>'+fmtL(a.qty)+' '+a.unit+'</td><td>'+fmtKES(a.amt)+'</td></tr>'; }).join("")
@@ -2103,11 +2243,20 @@ async function recordSaleFromForm(){
   if(!p) return fail("Choose a product.");
   if(!(n>0)) return fail("Enter the quantity sold.");
   if(n>MAX_KG) return fail("That quantity is too large.");
+  for(let i=0;i<state.sale.extra.length;i++){
+    const l=state.sale.extra[i], q=parseFloat(l.qty), pr=l.price===""?NaN:parseFloat(l.price);
+    if(l.qty===""&&l.price==="") continue;
+    if(!(q>0)) return fail("Enter a quantity for each extra price line, or remove it.");
+    if(q>MAX_KG) return fail("That quantity is too large.");
+    if(!(pr>=0&&pr<=10000000)) return fail("Enter the price for each extra price line (0 or more).");
+  }
+  const lines=saleLines().map(l=>({qty:round2(l.qty),price:l.main?null:round2(l.price)}));
+  const totalQty=lines.reduce((a,l)=>a+l.qty,0);
   // Stock check: always for shop products; for milk only when recording for today
   // (past-day milk sales do not touch today's live stock balance)
   if(p.kind!=="milk"||isToday){
     if(p.qty<=0) return fail(p.name+" is out of stock.");
-    if(n>p.qty+1e-9) return fail("Only "+fmtL(p.qty)+" "+unitWord(p.unit)+" of "+p.name+" is left. You entered "+fmtL(n)+".");
+    if(totalQty>p.qty+1e-9) return fail("Only "+fmtL(p.qty)+" "+unitWord(p.unit)+" of "+p.name+" is left. You entered "+fmtL(totalQty)+" in total.");
   }
   if(!/^\d{2}:\d{2}$/.test(time||"")) return fail("Enter the time of the sale.");
   // Build timestamp from the selected sales date + the time of day
@@ -2133,14 +2282,15 @@ async function recordSaleFromForm(){
       receiptPath=path;
     }
     btn.textContent="Recording…";
-    await run(sb.rpc("record_sale",{
+    await run(sb.rpc("record_sale_lines",{
       p_kind:p.kind,
       p_cereal_id:p.id,
-      p_qty:round2(n),
+      p_lines:lines.map(l=>l.price==null?{qty:l.qty}:{qty:l.qty,price:l.price}),
       p_sold_at:when.toISOString(),
       p_receipt_path:receiptPath,
       p_pack_id:null
     }));
+    state.sale.extra=[]; renderExtraLines();
     state.sale.qty=""; state.sale.time=nowClock(); state.sale.query=""; state.sale.open=false; state.sale.hi=0;
     if($("#s-qty")) $("#s-qty").value="";
     if($("#s-time")) $("#s-time").value=state.sale.time;
@@ -2148,7 +2298,7 @@ async function recordSaleFromForm(){
     await loadCore();
     await loadMonth(monthOf(state.salesDate));
     if(monthOf(state.salesDate)!==monthOf(todayStr())) await loadMonth(monthOf(todayStr()));
-    toast("Sale recorded");
+    toast(lines.length>1?"Sale recorded with "+lines.length+" prices":"Sale recorded");
   }catch(e){ fail(friendly(e)); }
   btn.disabled=false; btn.textContent="Record sale";
   refreshSaleForm(); renderDailyBody();
@@ -2213,10 +2363,10 @@ async function compressReceipt(file){
 function receiptViewerHTML(s){
   const x=state.sales.find(v=>v.id===s.saleId);
   const unit=x?productUnit(x):"";
+  const lines=x?(x.g?state.sales.filter(v=>v.g===x.g):[x]):[];
   const rows=x?'<div class="rcpt-rows"><div><span>Item</span><b>'+esc(productName(x))+'</b></div>'
-    +'<div><span>Quantity</span><b>'+esc(fmtL(x.qty))+' '+esc(unit)+'</b></div>'
-    +'<div><span>Price</span><b>'+esc(fmtKES(x.p))+' / '+esc(unit)+'</b></div>'
-    +'<div class="tot"><span>Total</span><b>'+esc(fmtKES(x.qty*x.p))+'</b></div></div>':'';
+    +lines.map(y=>'<div><span>'+esc(fmtL(y.qty))+' '+esc(unit)+' at '+esc(fmtKES(y.p))+'</span><b>'+esc(fmtKES(y.qty*y.p))+'</b></div>').join("")
+    +'<div class="tot"><span>Total</span><b>'+esc(fmtKES(lines.reduce((a,y)=>a+y.qty*y.p,0)))+'</b></div></div>':'';
   const body=s.loading ? '<div class="rcpt-state"><div class="spin" aria-hidden="true"></div><span>Loading receipt…</span></div>'
     : s.err ? '<div class="error" style="margin:0 20px 16px">Couldn\'t open the receipt. '+esc(s.err)+'</div>'
     : '<a class="rcpt-img" href="'+esc(s.url)+'" target="_blank" rel="noopener" title="Open full size"><img src="'+esc(s.url)+'" alt="Photo of the receipt for this sale"></a>';
@@ -2421,6 +2571,40 @@ async function moveRole(id,dir){
 
 /* ----- Summary ----- */
 // What the farm spent in a month: feed, casual labour, permanent staff, land hire and recorded expenditures
+function infoCardHTML(title,formula,lines){
+  return '<article class="infocard"><h4>'+esc(title)+'</h4><div class="formula">'+esc(formula)+'</div>'
+    +(lines.length?'<ul>'+lines.map(l=>'<li>'+esc(l)+'</li>').join("")+'</ul>':'')+'</article>';
+}
+function summaryInfoHTML(){
+  const fin=canSeeCosts();
+  const cards=[
+    infoCardHTML("Milk produced","Litres per cow per day × the milk price on that day",
+      ["Shown per day (bar chart) and per cow (table).","The herd value is the sum of every cow's value for the month."]),
+    infoCardHTML("Milk sales","Quantity sold × selling price, for each sale",
+      ["Sales recorded at several prices are counted line by line.","Milk allocated to spoilage, home use, calves, co-op or direct sales is not counted here, only sales from the sales form."]),
+    infoCardHTML("Shop sales","Total sales = selling price × quantity sold",
+      ["One row per product for the month."]
+      .concat(fin?["Buying cost = buying price × quantity sold, using the buying price saved when the sale was made.","Profit = total sales − buying cost."]:[])
+      .concat(["Left in stock now is today's stock, not the stock at month end."])),
+    infoCardHTML("Total revenue","Milk sales + shop sales",["Revenue is before any costs are taken off."])
+  ];
+  if(fin) cards.push(
+    infoCardHTML("Shop margin","Shop sales − buying cost of what was sold",["The percentage is profit ÷ shop sales."]),
+    infoCardHTML("Farm margin","Milk sales − all farm costs for the month",["The percentage is profit ÷ milk sales."]),
+    infoCardHTML("Grand margin","Shop margin + farm margin",["The percentage is profit ÷ total sales (milk and shop)."]),
+    infoCardHTML("Farm costs","Feed + casual labour + staff + land rent + recurring + annual",[
+      "Feed: kg of silage, fodder, dairy meal and supplements × the unit cost saved on the Feed page.",
+      "Casual labour: wages of casual workers recorded that month.",
+      "Permanent staff: monthly wage in full; daily wage × days (days so far in the current month).",
+      "Land rent: annual rent per acre × acres, for all lands, ÷ 12.",
+      "Recurring expenses: daily, weekly and monthly costs, counted in the month they are dated.",
+      "Annual expenses: one twelfth a month for the 12 months from the date."]),
+    infoCardHTML("Costs by land","Monthly rent share + that land's expenditures",["Costs not tied to a land show in their own row. Staff, feed and casual labour are farm-wide and are not split by land."])
+  );
+  return '<div class="dlg infodlg"><h2 style="margin-bottom:4px">How the summary is calculated</h2><p class="sub" style="margin-bottom:14px">Each card explains one part of the Summary page. Figures are for the month you are viewing.</p>'
+    +'<div class="infogrid">'+cards.join("")+'</div>'
+    +'<div class="actions"><button class="btn" data-act="close">Close</button></div></div>';
+}
 function farmCostsFor(m){
   const dim=daysInMonth(m), cur=m===todayStr().slice(0,7);
   let feed=0;
@@ -2432,10 +2616,11 @@ function farmCostsFor(m){
   const casual=state.casualWorkers.filter(w=>monthOf(w.work_date)===m).reduce((a,w)=>a+Number(w.daily_wage||0),0);
   const days=cur?parseInt(todayStr().slice(8,10),10):dim;
   const staff=state.staff.filter(s=>s.active!==false).reduce((a,s)=>a+(s.period==="daily"?s.wage*days:s.wage),0);
-  const land=totalLandHire();
+  const land=totalLandHire()/12;   // annual rent, one twelfth per month
   const other=state.costs.filter(c=>monthOf(c.date)===m).reduce((a,c)=>a+c.amount,0);
+  const annual=state.annualCosts.reduce((a,c)=>a+annualShare(c,m),0);
   feed=round2(feed);
-  return {feed:feed,casual:round2(casual),staff:round2(staff),land:round2(land),other:round2(other),total:round2(feed+casual+staff+land+other)};
+  return {feed:feed,casual:round2(casual),staff:round2(staff),land:round2(land),other:round2(other),annual:round2(annual),total:round2(feed+casual+staff+land+other+annual)};
 }
 function pctOf(profit,rev){ return rev>0 ? num(profit/rev*100)+"%" : "–"; }
 function marginCardHTML(title,profit,rev,cost,costWord,cls){
@@ -2449,6 +2634,7 @@ function renderSummary(){
   if(!state.ready){ el.innerHTML=""; return; }
   const m=state.month, dim=daysInMonth(m), isCurrent=m>=todayStr().slice(0,7);
   let html='<div class="monthbar"><div class="lbl">'+esc(monthLabel(m))+'</div><div class="monthbtns">'
+    +'<button class="btn ghost" data-act="summary-info">How it\'s calculated</button>'
     +'<button class="btn ghost" data-act="prev-month">Previous month</button>'
     +'<button class="btn ghost" data-act="next-month"'+(isCurrent?" disabled":"")+'>Next month</button></div></div>';
   if(!state.loadedMonths.has(m)){
@@ -2509,8 +2695,7 @@ function renderSummary(){
           +(showM?'<td>'+fmtKES(a.cost)+'</td><td class="'+(pr<0?"negtxt":"")+'">'+fmtKES(pr)+'</td>':'')
           +'<td>'+fmtL(Math.max(0,left))+' '+a.unit+'</td></tr>';
       }).join("")
-      +'</tbody><tfoot><tr><td>All shop products</td><td></td><td>'+fmtKES(shopKes)+'</td>'+(showM?'<td>'+fmtKES(shopCost)+'</td><td>'+fmtKES(shopKes-shopCost)+'</td>':'')+'<td></td></tr></tfoot></table></div>'
-      +'<p class="sub" style="margin-top:8px">Total sales = selling price × quantity sold. Buying cost = buying price × quantity sold.</p>';
+      +'</tbody><tfoot><tr><td>All shop products</td><td></td><td>'+fmtKES(shopKes)+'</td>'+(showM?'<td>'+fmtKES(shopCost)+'</td><td>'+fmtKES(shopKes-shopCost)+'</td>':'')+'<td></td></tr></tfoot></table></div>';
   }
 
   html+='<div class="total" style="position:static;margin-top:28px"><div><div class="eq">Total revenue for '+esc(monthLabel(m))+'</div><div class="big">'+fmtKES(milkAgg.kes+shopKes)+'</div><div class="eq">'+fmtKES(milkAgg.kes)+' from milk, '+fmtKES(shopKes)+' from the shop</div></div></div>';
@@ -2524,20 +2709,20 @@ function renderSummary(){
       +marginCardHTML("Farm margin",farmProfit,milkAgg.kes,fc.total,"farm costs","")
       +marginCardHTML("Grand margin",grand,rev,shopCost+fc.total,"total costs","grand")
       +'</div>'
-      +'<p class="sub" style="margin-top:10px">Shop margin = shop sales − (buying price × quantity sold). Farm margin = milk sales − all farm costs for the month. Grand margin = shop margin + farm margin.</p>'
       +'<h3 class="sec">Farm costs for '+esc(monthLabel(m))+'</h3><div class="scroll"><table><thead><tr><th>Cost</th><th>Amount</th></tr></thead><tbody>'
       +'<tr><td>Feed (silage, fodder, dairy meal, supplements)</td><td>'+fmtKES(fc.feed)+'</td></tr>'
       +'<tr><td>Casual labour</td><td>'+fmtKES(fc.casual)+'</td></tr>'
       +'<tr><td>Permanent staff</td><td>'+fmtKES(fc.staff)+'</td></tr>'
-      +'<tr><td>Land hire</td><td>'+fmtKES(fc.land)+'</td></tr>'
-      +'<tr><td>Inputs & other expenditures</td><td>'+fmtKES(fc.other)+'</td></tr>'
+      +'<tr><td>Land rent (annual rent ÷ 12)</td><td>'+fmtKES(fc.land)+'</td></tr>'
+      +'<tr><td>Recurring expenses (daily, weekly, monthly)</td><td>'+fmtKES(fc.other)+'</td></tr>'
+      +'<tr><td>Annual expenses (one twelfth)</td><td>'+fmtKES(fc.annual)+'</td></tr>'
       +'</tbody><tfoot><tr><td>Total farm costs</td><td>'+fmtKES(fc.total)+'</td></tr></tfoot></table></div>';
     if(state.lands.length){
       const mc=state.costs.filter(c=>monthOf(c.date)===m);
-      const rows=state.lands.map(l=>({name:l.name,hire:landHire(l),exp:mc.filter(c=>c.landId===l.id).reduce((a,c)=>a+c.amount,0)}));
-      const un=mc.filter(c=>!c.landId||!findLand(c.landId)).reduce((a,c)=>a+c.amount,0);
+      const rows=state.lands.map(l=>({name:l.name,hire:landHire(l)/12,exp:mc.filter(c=>c.landId===l.id).reduce((a,c)=>a+c.amount,0)+state.annualCosts.filter(c=>c.landId===l.id).reduce((a,c)=>a+annualShare(c,m),0)}));
+      const un=mc.filter(c=>!c.landId||!findLand(c.landId)).reduce((a,c)=>a+c.amount,0)+state.annualCosts.filter(c=>!c.landId||!findLand(c.landId)).reduce((a,c)=>a+annualShare(c,m),0);
       if(un>0) rows.push({name:"Not tied to a land",hire:0,exp:un});
-      html+='<h3 class="sec">Costs by land</h3><div class="scroll"><table><thead><tr><th>Land</th><th>Land hire</th><th>Expenditures</th><th>Total</th></tr></thead><tbody>'
+      html+='<h3 class="sec">Costs by land</h3><div class="scroll"><table><thead><tr><th>Land</th><th>Rent (monthly share)</th><th>Expenditures</th><th>Total</th></tr></thead><tbody>'
         +rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+fmtKES(r.hire)+'</td><td>'+fmtKES(r.exp)+'</td><td><b>'+fmtKES(r.hire+r.exp)+'</b></td></tr>').join("")+'</tbody></table></div>';
     }
   }
@@ -2554,7 +2739,7 @@ function openMilkEdit(){ state.dlg={mode:"milk-edit"}; renderDialog(); openDlg()
 function openRoleForm(id){ state.dlg={mode:"role-form",id:id||null}; renderDialog(); openDlg(); const f=document.getElementById("r-name"); if(f) f.focus(); }
 function openCerealForm(id){ state.dlg={mode:"cereal-form",id:id||null}; renderDialog(); openDlg(); const f=document.getElementById("c-name"); if(f) f.focus(); }
 function openStaffForm(id){ state.dlg={mode:"staff-form",id:id||null}; renderDialog(); openDlg(); const f=document.getElementById("st-name"); if(f) f.focus(); }
-function openCostForm(id,land){ state.dlg={mode:"cost-form",id:id||null,land:land||""}; renderDialog(); openDlg(); const f=document.getElementById("co-amount"); if(f) f.focus(); }
+function openCostForm(id,land,freq){ state.dlg={mode:"cost-form",id:id||null,land:land||"",freq:freq||""}; renderDialog(); openDlg(); const f=document.getElementById("co-amount"); if(f) f.focus(); }
 
 function renderDialog(){
   const d=$("#dlg"), s=state.dlg; if(!s) return;
@@ -2575,6 +2760,8 @@ function renderDialog(){
   if(s.mode==="land-confirm"){ const l=findLand(s.id); if(!l){ closeDlg(); return; } d.innerHTML=landConfirmHTML(l); return; }
   if(s.mode==="identity-form"){ d.innerHTML=identityFormHTML(); return; }
   if(s.mode==="receipt"){ d.innerHTML=receiptViewerHTML(s); return; }
+  if(s.mode==="alloc-edit"){ const r=(state.allocRows||[]).find(x=>x.id===s.id); if(!r){ closeDlg(); return; } d.innerHTML=allocEditHTML(r); return; }
+  if(s.mode==="summary-info"){ d.innerHTML=summaryInfoHTML(); return; }
   if(s.mode==="profile"){ d.innerHTML=ownCardHTML(s.note); return; }
   if(s.mode==="profile-edit"){ d.innerHTML=profileFormHTML(); return; }
   if(s.mode==="profile-email"){ d.innerHTML=emailFormHTML(); return; }
@@ -2658,7 +2845,7 @@ function formHTML(c){
     +'<div class="actions"><button type="button" class="btn ghost" data-act="cancel-form">Cancel</button><button type="submit" class="btn" id="cowsave">Save cow</button></div></form></div>';
 }
 
-const UNITS=[["kg","Kilograms (kg)"],["litre","Litres"],["piece","Pieces"],["bag","Bags"],["bunch","Bunches"],["packet","Packets"]];
+const UNITS=[["kg","Kilograms (kg)"],["litre","Litres"],["piece","Pieces"],["tray","Trays"],["bag","Bags"],["bunch","Bunches"],["packet","Packets"]];
 function cerealFormHTML(c){
   const unit=(c&&c.unit)||"kg";
   return '<div class="dlg"><h2 style="margin-bottom:14px">'+(c?"Edit product":"Add product")+'</h2><form id="cerealform" novalidate><div class="grid2">'
@@ -2666,7 +2853,7 @@ function cerealFormHTML(c){
     +'<div class="field"><label for="c-unit">Sold by</label><select id="c-unit">'+UNITS.map(u=>'<option value="'+u[0]+'"'+(u[0]===unit?" selected":"")+'>'+esc(u[1])+'</option>').join("")+'</select></div>'
     +'<div class="field"><label for="c-buying">Buying price per unit <span class="hint">(KES)</span></label><input type="number" id="c-buying" inputmode="decimal" min="0" step="any" value="'+esc(c&&c.buyingPrice||0)+'"></div>'
     +'<div class="field"><label for="c-price">Selling price per unit <span class="hint">(KES)</span></label><input type="number" id="c-price" inputmode="decimal" min="0" step="any" value="'+esc(c&&c.price)+'"></div>'
-    +'<div class="field"><label for="c-qty">Quantity remaining</label><input type="number" id="c-qty" inputmode="decimal" min="0" step="any" value="'+esc(c&&c.qty)+'"></div>'
+    +'<div class="field"><label for="c-qty">Quantity remaining</label><input type="number" id="c-qty" inputmode="decimal" min="0" step="any" value="'+esc(c?c.qty:0)+'"></div>'
     +'</div><p class="sub" style="margin-top:12px">Enter the amount you have now. Sales lower it automatically, so change it only to restock or correct a count. Admins set the selling price here; a new price applies to future sales only.</p>'
     +'<div class="error" id="formerr" role="alert" hidden></div>'
     +'<div class="actions">'+(c?'<button type="button" class="btn danger" data-act="ask-delete-cereal">Delete product</button>':"")
@@ -2871,7 +3058,7 @@ async function deleteCow(){
 async function saveCereal(){
   const btn=document.getElementById("cerealsave");
   const g=id=>document.getElementById(id).value.trim();
-  const name=g("c-name"), unit=g("c-unit"), buyingPrice=parseFloat(g("c-buying")), price=parseFloat(g("c-price")), qty=parseFloat(g("c-qty"));
+  const name=g("c-name"), unit=g("c-unit"), buyingPrice=parseFloat(g("c-buying")||"0"), price=parseFloat(g("c-price")), qty=parseFloat(g("c-qty")||"0");
   const editing=state.dlg&&state.dlg.id?findCereal(state.dlg.id):null;
   if(!name) return showErr("formerr","Enter the product name.");
   if(state.cereals.find(c=>c.id!==(editing&&editing.id)&&String(c.name).toLowerCase()===name.toLowerCase())) return showErr("formerr",name+" is already in the list.");
@@ -2945,7 +3132,7 @@ document.addEventListener("click",e=>{
     case "goto-herd": state.section="farm"; state.tab="herd"; renderAll(); break;
     case "save-milk": saveMilk(); break;
     case "delete-allocation": deleteMilkAllocation(a.dataset.id); break;
-    case "edit-allocation": editMilkAllocation(a); break;
+    case "edit-allocation": state.dlg={mode:"alloc-edit",id:a.dataset.id}; renderDialog(); openDlg(); { const f=document.getElementById("ae-qty"); if(f) f.focus(); } break;
     case "cancel-allocation-edit": resetAllocationForm(); break;
     case "edit-milk-row": {
       const id=a.dataset.id, row=a.closest(".row"), inp=row&&row.querySelector('input[data-cow]');
@@ -2984,6 +3171,9 @@ document.addEventListener("click",e=>{
     case "remove-sale": removeSale(a.dataset.id); break;
     case "view-receipt": viewReceipt(a.dataset.path,a.dataset.sale); break;
     case "receipt-clear": setReceiptFile(null); break;
+    case "summary-info": state.dlg={mode:"summary-info"}; renderDialog(); openDlg(); break;
+    case "add-sale-line": if(state.sale.extra.length<9){ state.sale.extra.push({qty:"",price:""}); renderExtraLines(); const f=$("#xq-"+(state.sale.extra.length-1)); if(f) f.focus(); } break;
+    case "remove-sale-line": state.sale.extra.splice(Number(a.dataset.i),1); renderExtraLines(); updateSaleInfo(); break;
     case "acc-toggle": {
       const key=a.dataset.key, item=a.closest(".acc-item"), isOpen=!state.farmOpen[key];
       state.farmOpen[key]=isOpen;
@@ -3038,7 +3228,7 @@ document.addEventListener("click",e=>{
     case "staff-edit": openStaffForm(a.dataset.id); break;
     case "staff-ask-delete": state.dlg={mode:"staff-confirm",id:a.dataset.id}; renderDialog(); openDlg(); break;
     case "staff-delete": deleteStaff(); break;
-    case "cost-add": openCostForm(null,a.dataset.land); break;
+    case "cost-add": openCostForm(null,a.dataset.land,a.dataset.freq); break;
     case "cost-land-filter": state.costLand=a.dataset.id; renderFarm(); break;
     case "land-add": state.dlg={mode:"land-form",id:null}; renderDialog(); openDlg(); { const f=document.getElementById("ld-name"); if(f) f.focus(); } break;
     case "land-ask-delete": state.dlg={mode:"land-confirm",id:a.dataset.id}; renderDialog(); openDlg(); break;
@@ -3096,6 +3286,7 @@ document.addEventListener("input",e=>{
     }
     if(t.id==="s-qty") state.sale.qty=t.value;
     else if(t.id==="s-time") state.sale.time=t.value;
+    else if(t.dataset.xl!==undefined){ const l=state.sale.extra[Number(t.dataset.xl)]; if(l) l[t.dataset.xf]=t.value; }
     const er=$("#saleerr"); if(er) er.hidden=true;
     updateSaleInfo(); return;
   }
@@ -3233,6 +3424,7 @@ document.addEventListener("submit",e=>{
   else if(id==="costform"){ e.preventDefault(); saveCost(); }
   else if(id==="casualeditform"){ e.preventDefault(); saveCasualEdit(); }
   else if(id==="landform"){ e.preventDefault(); saveLand(); }
+  else if(id==="alloceditform"){ e.preventDefault(); saveAllocEdit(); }
   else if(id==="identityform"){ e.preventDefault(); saveFarmIdentity(); }
   else if(id==="profileform"){ e.preventDefault(); saveProfile(); }
   else if(id==="membercreateform"){ e.preventDefault(); createMember(); }
