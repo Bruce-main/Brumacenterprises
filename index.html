@@ -474,8 +474,6 @@ a.btn{text-decoration:none}
    ===================================================================== */
 const SUPABASE_URL = "https://cimzgmhemqkdqqlbxakx.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNpbXpnbWhlbXFrZHFxbGJ4YWt4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk4Mjk0MDUsImV4cCI6MjEwNTQwNTQwNX0.SbMEFyOyRH9EnjEctFGowCqbcsOKFK4OKygjFB_Yheg";
-
-/* ---------- Settings ---------- */
 // The milk price is stored in the database and admins change it in the app
 const GESTATION_DAYS = 283;  // used for the expected calving date
 const MAX_LITRES = 100;      // sanity limit for one cow in one day
@@ -525,7 +523,7 @@ const state = {
   members:{list:[],loaded:false,loading:false,error:""},
   section:"farm", tab:"log", date:todayStr(), month:todayStr().slice(0,7),
   shopQuery:"", herdQuery:"",
-  feedEditing:{}, milkEditing:{}, farmOpen:{"ms-sale":true}, receiptFile:null,
+  feedEditing:{}, milkEditing:{}, farmOpen:{"ms-sale":true,"sm-margin":true}, receiptFile:null,
   draft:{}, saving:false, dlg:null
 };
 
@@ -1838,6 +1836,12 @@ function landCardHTML(l,fin){
 
 /* ----- Farm costs page: expandable list of sections, each with cards ----- */
 const ACC_ICONS={
+  "sm-milk":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1 4 3 3v11H6V10l3-3z"/><path d="M6 13h12"/></svg>',
+  "sm-sales":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s6 6.5 6 11a6 6 0 01-12 0c0-4.5 6-11 6-11z"/></svg>',
+  "sm-shop":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>',
+  "sm-margin":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
+  "sm-costs":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="12" cy="12.5" r="2.5"/><path d="M7 6V4h10v2"/></svg>',
+  "sm-land":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20l5.5-9 4 6 3-4.5L21 20z"/></svg>',
   "ms-sale":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s6 6.5 6 11a6 6 0 01-12 0c0-4.5 6-11 6-11z"/></svg>',
   "ms-use":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v6M12 10L5 19M12 10l7 9M5 19v-3M5 19h3M19 19v-3M19 19h-3"/></svg>',
   "ms-day":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M8 14h8M8 17h5"/></svg>',
@@ -2655,26 +2659,30 @@ function renderSummary(){
   const perCow=Object.keys(perCowMap).map(k=>perCowMap[k]).filter(p=>p.l>0).sort((a,b)=>b.l-a.l);
   const total=round2(perDay.reduce((a,b)=>a+b,0));
 
-  html+='<h3 class="sec">Milk produced</h3>';
+  const secs=[];
+  // Milk produced
+  let body;
   if(total<=0){
-    html+='<div class="ledger"><div class="empty"><p>No milk was recorded in '+esc(monthLabel(m))+'.</p></div></div>';
+    body='<div class="emptycard">No milk was recorded in '+esc(monthLabel(m))+'.</div>';
   } else {
-    html+='<p class="sumline" style="margin-top:0"><b>'+fmtL(total)+' litres</b> recorded, worth <b>'+fmtKES(totalKes)+'</b>.</p>';
     const items=perDay.map((v,i)=>({v:v,t:fmtDate(m+"-"+pad(i+1),{day:"numeric",month:"short"})+": "+fmtL(v)+" L"}));
-    html+=bars(items,"Litres of milk per day in "+monthLabel(m),"1 "+fmtDate(m+"-01",{month:"short"}),dim+" "+fmtDate(m+"-01",{month:"short"}));
-    html+='<div class="scroll"><table><thead><tr><th>Cow</th><th>Days recorded</th><th>Litres</th><th>Average a day</th><th>Value</th></tr></thead><tbody>'
-      +perCow.map(p=>'<tr><td>'+esc(cowLabel(p.c))+'</td><td>'+p.days+'</td><td>'+fmtL(p.l)+'</td><td>'+(p.days?fmtL(p.l/p.days):"")+'</td><td>'+fmtKES(p.kes)+'</td></tr>').join("")
-      +'</tbody><tfoot><tr><td>Whole herd</td><td></td><td>'+fmtL(total)+'</td><td></td><td>'+fmtKES(totalKes)+'</td></tr></tfoot></table></div>';
+    body='<p class="sumline" style="margin-top:12px"><b>'+fmtL(total)+' litres</b> recorded, worth <b>'+fmtKES(totalKes)+'</b>.</p>'
+      +bars(items,"Litres of milk per day in "+monthLabel(m),"1 "+fmtDate(m+"-01",{month:"short"}),dim+" "+fmtDate(m+"-01",{month:"short"}))
+      +'<div class="subhead"><h4>By cow</h4></div><div class="cardgrid">'
+      +perCow.map(p=>'<article class="fcard"><div class="fcard-top"><div><div class="nm">'+esc(cowLabel(p.c))+'</div><div class="meta">'+p.days+(p.days===1?" day":" days")+' recorded</div></div><div class="amt">'+esc(fmtL(p.l))+' L</div></div>'
+        +'<div class="fdesc">Average '+esc(p.days?fmtL(p.l/p.days):"0")+' L a day · worth '+esc(fmtKES(p.kes))+'</div></article>').join("")+'</div>';
   }
+  secs.push(accItemHTML("sm-milk","Milk produced",total>0?esc(fmtL(total))+" L · "+esc(fmtKES(totalKes)):"None recorded",body));
 
-  html+='<h3 class="sec">Milk sales</h3>';
+  // Milk sales
   const milkAgg={qty:0,kes:0};
   for(const e of state.sales){ if(monthOf(e.d)===m&&e.kind==="milk"){ milkAgg.qty+=e.qty; milkAgg.kes+=e.qty*e.p; } }
-  html+=milkAgg.qty<=0
-    ? '<div class="ledger"><div class="empty"><p>No milk was sold in '+esc(monthLabel(m))+'.</p></div></div>'
-    : '<p class="sumline" style="margin-top:0">'+fmtL(milkAgg.qty)+' litres sold for <b>'+fmtKES(milkAgg.kes)+'</b>.</p>';
+  body=milkAgg.qty<=0
+    ? '<div class="emptycard">No milk was sold in '+esc(monthLabel(m))+'.</div>'
+    : '<div class="cardgrid tiles" style="margin-top:12px"><div class="fcard"><div class="meta">Litres sold</div><div class="amt">'+esc(fmtL(milkAgg.qty))+' L</div></div><div class="fcard hl"><div class="meta">Milk sales</div><div class="amt">'+esc(fmtKES(milkAgg.kes))+'</div></div></div>';
+  secs.push(accItemHTML("sm-sales","Milk sales",milkAgg.qty>0?esc(fmtL(milkAgg.qty))+" L · "+esc(fmtKES(milkAgg.kes)):"None sold",body));
 
-  html+='<h3 class="sec">Shop sales</h3>';
+  // Shop sales
   const agg={};
   for(const e of state.sales){
     if(monthOf(e.d)!==m||e.kind!=="cereal") continue;
@@ -2684,11 +2692,11 @@ function renderSummary(){
   }
   const list=Object.keys(agg).map(k=>agg[k]).sort((a,b)=>b.kes-a.kes);
   let shopKes=0, shopCost=0;
+  list.forEach(a=>{ shopKes+=a.kes; shopCost+=a.cost; });
   if(!list.length){
-    html+='<div class="ledger"><div class="empty"><p>Nothing was sold at the shop in '+esc(monthLabel(m))+'.</p></div></div>';
+    body='<div class="emptycard">Nothing was sold at the shop in '+esc(monthLabel(m))+'.</div>';
   } else {
-    list.forEach(a=>{ shopKes+=a.kes; shopCost+=a.cost; });
-    html+='<div class="scroll"><table><thead><tr><th>Product</th><th>Quantity sold</th><th>Total sales</th>'+(showM?'<th>Buying cost</th><th>Profit</th>':'')+'<th>Left in stock now</th></tr></thead><tbody>'
+    body='<div class="scroll" style="margin-top:12px"><table><thead><tr><th>Product</th><th>Quantity sold</th><th>Total sales</th>'+(showM?'<th>Buying cost</th><th>Profit</th>':'')+'<th>Left in stock now</th></tr></thead><tbody>'
       +list.map(a=>{
         const left=(findCereal(a.cerealId)||{qty:0}).qty, pr=a.kes-a.cost;
         return '<tr><td>'+esc(a.name)+'</td><td>'+fmtL(a.qty)+' '+a.unit+'</td><td>'+fmtKES(a.kes)+'</td>'
@@ -2697,35 +2705,36 @@ function renderSummary(){
       }).join("")
       +'</tbody><tfoot><tr><td>All shop products</td><td></td><td>'+fmtKES(shopKes)+'</td>'+(showM?'<td>'+fmtKES(shopCost)+'</td><td>'+fmtKES(shopKes-shopCost)+'</td>':'')+'<td></td></tr></tfoot></table></div>';
   }
-
-  html+='<div class="total" style="position:static;margin-top:28px"><div><div class="eq">Total revenue for '+esc(monthLabel(m))+'</div><div class="big">'+fmtKES(milkAgg.kes+shopKes)+'</div><div class="eq">'+fmtKES(milkAgg.kes)+' from milk, '+fmtKES(shopKes)+' from the shop</div></div></div>';
+  secs.push(accItemHTML("sm-shop","Shop sales",list.length?list.length+(list.length===1?" product":" products")+" · "+esc(fmtKES(shopKes)):"None sold",body));
 
   if(showM){
     const fc=farmCostsFor(m);
     const shopProfit=round2(shopKes-shopCost), farmProfit=round2(milkAgg.kes-fc.total), grand=round2(shopProfit+farmProfit);
     const rev=milkAgg.kes+shopKes;
-    html+='<h3 class="sec">Profit margins</h3><div class="mgrid">'
+    body='<div class="mgrid" style="margin-top:12px">'
       +marginCardHTML("Shop margin",shopProfit,shopKes,shopCost,"cost of goods","")
       +marginCardHTML("Farm margin",farmProfit,milkAgg.kes,fc.total,"farm costs","")
       +marginCardHTML("Grand margin",grand,rev,shopCost+fc.total,"total costs","grand")
-      +'</div>'
-      +'<h3 class="sec">Farm costs for '+esc(monthLabel(m))+'</h3><div class="scroll"><table><thead><tr><th>Cost</th><th>Amount</th></tr></thead><tbody>'
-      +'<tr><td>Feed (silage, fodder, dairy meal, supplements)</td><td>'+fmtKES(fc.feed)+'</td></tr>'
-      +'<tr><td>Casual labour</td><td>'+fmtKES(fc.casual)+'</td></tr>'
-      +'<tr><td>Permanent staff</td><td>'+fmtKES(fc.staff)+'</td></tr>'
-      +'<tr><td>Land rent (annual rent ÷ 12)</td><td>'+fmtKES(fc.land)+'</td></tr>'
-      +'<tr><td>Recurring expenses (daily, weekly, monthly)</td><td>'+fmtKES(fc.other)+'</td></tr>'
-      +'<tr><td>Annual expenses (one twelfth)</td><td>'+fmtKES(fc.annual)+'</td></tr>'
-      +'</tbody><tfoot><tr><td>Total farm costs</td><td>'+fmtKES(fc.total)+'</td></tr></tfoot></table></div>';
+      +'</div>';
+    secs.push(accItemHTML("sm-margin","Profit margins","Grand margin "+esc(fmtKES(grand))+" ("+esc(pctOf(grand,rev))+")",body));
+
+    const costRows=[["Feed (silage, fodder, dairy meal, supplements)",fc.feed],["Casual labour",fc.casual],["Permanent staff",fc.staff],["Land rent (annual rent ÷ 12)",fc.land],["Recurring expenses (daily, weekly, monthly)",fc.other],["Annual expenses (one twelfth)",fc.annual]];
+    body='<div class="cardgrid" style="margin-top:12px">'+costRows.map(r=>'<article class="fcard"><div class="meta">'+esc(r[0])+'</div><div class="amt">'+esc(fmtKES(r[1]))+'</div></article>').join("")+'</div>'
+      +'<div class="cardgrid tiles" style="margin-top:12px"><div class="fcard hl"><div class="meta">Total farm costs</div><div class="amt">'+esc(fmtKES(fc.total))+'</div></div></div>';
+    secs.push(accItemHTML("sm-costs","Farm costs",esc(fmtKES(fc.total))+" in "+esc(monthLabel(m)),body));
+
     if(state.lands.length){
       const mc=state.costs.filter(c=>monthOf(c.date)===m);
       const rows=state.lands.map(l=>({name:l.name,hire:landHire(l)/12,exp:mc.filter(c=>c.landId===l.id).reduce((a,c)=>a+c.amount,0)+state.annualCosts.filter(c=>c.landId===l.id).reduce((a,c)=>a+annualShare(c,m),0)}));
       const un=mc.filter(c=>!c.landId||!findLand(c.landId)).reduce((a,c)=>a+c.amount,0)+state.annualCosts.filter(c=>!c.landId||!findLand(c.landId)).reduce((a,c)=>a+annualShare(c,m),0);
       if(un>0) rows.push({name:"Not tied to a land",hire:0,exp:un});
-      html+='<h3 class="sec">Costs by land</h3><div class="scroll"><table><thead><tr><th>Land</th><th>Rent (monthly share)</th><th>Expenditures</th><th>Total</th></tr></thead><tbody>'
-        +rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+fmtKES(r.hire)+'</td><td>'+fmtKES(r.exp)+'</td><td><b>'+fmtKES(r.hire+r.exp)+'</b></td></tr>').join("")+'</tbody></table></div>';
+      body='<div class="cardgrid" style="margin-top:12px">'+rows.map(r=>'<article class="fcard"><div class="fcard-top"><div class="nm">'+esc(r.name)+'</div><div class="amt">'+esc(fmtKES(r.hire+r.exp))+'</div></div>'
+        +'<div class="fdesc">Rent share '+esc(fmtKES(r.hire))+' · expenditures '+esc(fmtKES(r.exp))+'</div></article>').join("")+'</div>';
+      secs.push(accItemHTML("sm-land","Costs by land",rows.length+(rows.length===1?" land":" lands"),body));
     }
   }
+  html+='<div class="total" style="position:static;margin:16px 0"><div><div class="eq">Total revenue for '+esc(monthLabel(m))+'</div><div class="big">'+fmtKES(milkAgg.kes+shopKes)+'</div><div class="eq">'+fmtKES(milkAgg.kes)+' from milk, '+fmtKES(shopKes)+' from the shop</div></div></div>'
+    +'<div class="acc">'+secs.join("")+'</div>';
   el.innerHTML=html;
 }
 
