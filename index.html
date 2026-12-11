@@ -429,6 +429,23 @@ a.btn{text-decoration:none}
 .infocard h4{margin:0 0 8px;font:400 17px/1.25 var(--serif)}
 .infocard .formula{background:var(--green-tint);color:var(--green-deep);border-radius:10px;padding:8px 10px;font-weight:600;font-size:14px;margin-bottom:8px}
 .infocard ul{margin:0;padding-left:18px;color:var(--ink-soft);font-size:14px;display:grid;gap:4px}
+
+.portion-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 2px;font-size:13px}
+.portion-chips span{color:var(--ink-soft);font-weight:600;margin-right:2px}
+.portion-chips b{background:var(--green-tint);color:var(--green-deep);padding:3px 10px;border-radius:999px;font-weight:600}
+.prow{display:grid;grid-template-columns:1.3fr 1fr 1fr 32px;gap:8px;align-items:center;margin-bottom:8px}
+.prow.head{font-size:12px;font-weight:600;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
+.prow .xdel{font-size:20px;line-height:1;padding:0}
+.inlinebtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.plines{display:grid;gap:8px;margin-top:10px}
+.pline{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-2)}
+.pl-name{flex:1;display:flex;flex-direction:column;min-width:0}
+.pl-name span{font-size:13px;color:var(--ink-soft)}
+.pl-amt{font-weight:700;font-variant-numeric:tabular-nums;min-width:72px;text-align:right}
+.stepper{display:inline-flex;align-items:center;gap:10px}
+.stepper button{width:36px;height:36px;border-radius:50%;border:1px solid var(--edge);background:var(--surface);font-size:20px;line-height:1;cursor:pointer;color:var(--ink)}
+.stepper button:hover{border-color:var(--green)}
+.stepper b{min-width:22px;text-align:center}
 </style>
 </head>
 <body>
@@ -474,6 +491,8 @@ a.btn{text-decoration:none}
    ===================================================================== */
 const SUPABASE_URL = "https://cimzgmhemqkdqqlbxakx.supabase.co";
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNpbXpnbWhlbXFrZHFxbGJ4YWt4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk4Mjk0MDUsImV4cCI6MjEwNTQwNTQwNX0.SbMEFyOyRH9EnjEctFGowCqbcsOKFK4OKygjFB_Yheg";
+
+/* ---------- Settings ---------- */
 // The milk price is stored in the database and admins change it in the app
 const GESTATION_DAYS = 283;  // used for the expected calving date
 const MAX_LITRES = 100;      // sanity limit for one cow in one day
@@ -517,13 +536,13 @@ const state = {
   ready:false,
   cows:[], cereals:[], roles:[], milk:{}, milkPrices:{}, sales:[], loadedMonths:new Set(),
   settings:{milkPrice:70,milkStock:0,farmName:"",location:"",farmNotes:""},
-  salesDate:todayStr(), sale:{product:"milk",qty:"",time:"",query:"",open:false,hi:0,extra:[]}, editingAllocationId:null, costPeriod:"daily", costDate:todayStr(), costReport:null,
+  salesDate:todayStr(), sale:{product:"milk",qty:"",time:"",query:"",open:false,hi:0,extra:[],portions:[]}, editingAllocationId:null, costPeriod:"daily", costDate:todayStr(), costReport:null,
   feed:{}, feedDraft:{}, careDate:todayStr(),
-  staff:[], land:{costPerAcre:0,acresHired:0}, lands:[], annualCosts:[], costLand:"all", costs:[], casual:{}, casualWorkers:[], casualDate:todayStr(), casualDraft:{},
+  staff:[], land:{costPerAcre:0,acresHired:0}, lands:[], annualCosts:[], portions:[], costLand:"all", costs:[], casual:{}, casualWorkers:[], casualDate:todayStr(), casualDraft:{},
   members:{list:[],loaded:false,loading:false,error:""},
   section:"farm", tab:"log", date:todayStr(), month:todayStr().slice(0,7),
   shopQuery:"", herdQuery:"",
-  feedEditing:{}, milkEditing:{}, farmOpen:{"ms-sale":true,"sm-margin":true}, receiptFile:null,
+  feedEditing:{}, milkEditing:{}, farmOpen:{"ms-sale":true,"sm-margin":true,"sm-stock":true}, receiptFile:null,
   draft:{}, saving:false, dlg:null
 };
 
@@ -625,8 +644,11 @@ function cowToRow(f){
     weight_kg:f.weight!==""?parseFloat(f.weight):null,health:f.health||null,notes:f.notes||null};
 }
 function cerealFromRow(r){ return {id:r.id,name:r.name,unit:r.unit||"kg",buyingPrice:Number(r.buying_price||0),price:Number(r.price_per_kg),qty:Number(r.qty_kg)}; }
-function saleFromRow(r){ return {id:r.id,kind:r.product_kind,cerealId:r.cereal_id,qty:Number(r.quantity),p:Number(r.price_per_unit),d:r.sold_on,ts:Date.parse(r.sold_at)||0,receipt:r.receipt_path||"",g:r.sale_group||null,bp:(r.buying_price==null?null:Number(r.buying_price))}; }
+function saleFromRow(r){ return {id:r.id,kind:r.product_kind,cerealId:r.cereal_id,qty:Number(r.quantity),p:Number(r.price_per_unit),d:r.sold_on,ts:Date.parse(r.sold_at)||0,receipt:r.receipt_path||"",g:r.sale_group||null,pl:r.portion_label||"",pc:Number(r.portion_count||0),bp:(r.buying_price==null?null:Number(r.buying_price))}; }
 // Cost of what was sold: buying price at the time of sale (falls back to today's buying price for older sales)
+// How a sale line reads: "10 kg" or, for a portion sale, "2 × 1/4 kg"
+function lineQty(y){ return y.pl&&y.pc>0 ? fmtL(y.pc)+" × "+y.pl : fmtL(y.qty)+" "+productUnit(y); }
+function lineAt(y){ return y.pl&&y.pc>0 ? fmtKES(y.qty/y.pc*y.p)+" each" : fmtKES(y.p); }
 function saleCost(x){ const bp=(x.bp!=null)?x.bp:((findCereal(x.cerealId)||{}).buyingPrice||0); return x.qty*bp; }
 function fmtClock(ts){ const d=new Date(ts); return pad(d.getHours())+":"+pad(d.getMinutes()); }
 
@@ -757,6 +779,12 @@ const FREQS=[["daily","Daily"],["weekly","Weekly"],["monthly","Monthly"],["annua
 function monthIdx(m){ const p=m.split("-").map(Number); return p[0]*12+p[1]-1; }
 // An annual expense is spread evenly: one twelfth in each of the 12 months starting from its date
 function annualShare(c,m){ const d=monthIdx(m)-monthIdx(monthOf(c.date)); return d>=0&&d<12?c.amount/12:0; }
+function portionFromRow(r){ return {id:r.id,cerealId:r.cereal_id,label:r.label,size:Number(r.size),price:Number(r.price),sort:Number(r.sort_order||0)}; }
+function portionsFor(id){ return state.portions.filter(p=>p.cerealId===id).sort((a,b)=>a.size-b.size||a.sort-b.sort); }
+function portionsDetailHTML(c){
+  const l=c&&c.id?portionsFor(c.id):[]; if(!l.length) return "";
+  return '<div class="portion-chips"><span>Sizes</span>'+l.map(p=>'<b>'+esc(p.label)+' · '+esc(fmtKES(p.price))+'</b>').join("")+'</div>';
+}
 function landFromRow(r){ return {id:r.id,name:r.name,location:r.location||"",acres:Number(r.acres||0),costPerAcre:Number(r.cost_per_acre||0),notes:r.notes||""}; }
 function findLand(id){ return state.lands.find(l=>l.id===id); }
 function landHire(l){ return l.acres*l.costPerAcre; }
@@ -774,7 +802,7 @@ async function loadCore(){
       throw e;
     }
   }
-  const [cows, cereals, settings, roles, staff, land, lands, annual] = await Promise.all([
+  const [cows, cereals, settings, roles, staff, land, lands, annual, portions] = await Promise.all([
     one(run(sb.from("cows").select("*").order("tag"))),
     one(run(sb.from("cereals").select("*").order("name"))),
     one(run(sb.from("farm_settings").select("*").eq("id",1).maybeSingle())),
@@ -782,7 +810,8 @@ async function loadCore(){
     one(run(sb.from("staff").select("*").order("name"))),
     one(run(sb.from("land_settings").select("*").eq("id",1).maybeSingle())),
     one(run(sb.from("farm_lands").select("*").order("name"))),
-    one(run(sb.from("farm_costs").select("*").eq("frequency","annual").order("cost_date",{ascending:false})))
+    one(run(sb.from("farm_costs").select("*").eq("frequency","annual").order("cost_date",{ascending:false}))),
+    one(run(sb.from("product_portions").select("*").order("sort_order")))
   ]);
   const required=[["Herd",cows],["Shop products",cereals],["Farm settings",settings]].filter(x=>!x[1].ok);
   if(required.length){
@@ -806,13 +835,14 @@ async function loadCore(){
   else skipped.push("land");
   if(lands.ok) state.lands=lands.data.map(landFromRow); else { state.lands=[]; skipped.push("farm lands"); }
   if(annual.ok) state.annualCosts=annual.data.map(costFromRow); else { state.annualCosts=[]; skipped.push("annual expenses"); }
+  if(portions.ok) state.portions=portions.data.map(portionFromRow); else { state.portions=[]; skipped.push("portion sizes"); }
   await loadProfile();
   try{
     const stock=await run(sb.rpc("refresh_milk_stock"));
     if(typeof stock==="number") state.settings.milkStock=stock;
   }catch(e){ /* older database without the RPC: keep the value read above */ }
   if(!skipped.length) return "";
-  const sample=(!roles.ok&&roles.error)||(!staff.ok&&staff.error)||(!land.ok&&land.error)||(!lands.ok&&lands.error)||(!annual.ok&&annual.error);
+  const sample=(!roles.ok&&roles.error)||(!staff.ok&&staff.error)||(!land.ok&&land.error)||(!lands.ok&&lands.error)||(!annual.ok&&annual.error)||(!portions.ok&&portions.error);
   return "Some records could not be loaded ("+skipped.join(", ")+"). "+friendly(sample);
 }
 async function loadMonth(m){
@@ -1096,9 +1126,9 @@ function resetToLogin(){
   VIEWS.forEach(t=>{ const v=$("#view-"+t); if(v) v.innerHTML=""; });
   state.user=null; state.profile=null; state.admin=false; state.ready=false; state.error="";
   state.cows=[]; state.cereals=[]; state.roles=[]; state.milk={}; state.milkPrices={}; state.sales=[]; state.loadedMonths=new Set();
-  state.settings={milkPrice:70,milkStock:0}; state.salesDate=todayStr(); state.sale={product:"milk",qty:"",time:"",query:"",open:false,hi:0,extra:[]};
+  state.settings={milkPrice:70,milkStock:0}; state.salesDate=todayStr(); state.sale={product:"milk",qty:"",time:"",query:"",open:false,hi:0,extra:[],portions:[]};
   state.feed={}; state.feedDraft={}; state.careDate=todayStr();
-  state.staff=[]; state.land={costPerAcre:0,acresHired:0}; state.lands=[]; state.annualCosts=[]; state.costLand="all"; state.costs=[]; state.casual={}; state.casualWorkers=[]; state.casualDate=todayStr(); state.casualDraft={};
+  state.staff=[]; state.land={costPerAcre:0,acresHired:0}; state.lands=[]; state.annualCosts=[]; state.portions=[]; state.costLand="all"; state.costs=[]; state.casual={}; state.casualWorkers=[]; state.casualDate=todayStr(); state.casualDraft={};
   state.members={list:[],loaded:false,loading:false,error:""};
   state.shopQuery=""; state.herdQuery=""; state.feedEditing={}; state.milkEditing={};
   state.draft={}; state.section="farm"; state.tab="log"; state.auth="out"; state.authTab="login";
@@ -1466,7 +1496,7 @@ function shopProductCardHTML(c){
     +'<div class="product-detail"><span>Buying price</span><strong>'+(c.buyingPrice>0?esc(fmtKES(c.buyingPrice)):'Not set')+' / '+esc(uw)+'</strong></div>'
     +(admin?'<div class="product-detail"><span>Selling price</span><strong>'+esc(fmtKES(c.price))+' / '+esc(uw)+'</strong></div>'
       +'<div class="product-detail"><span>Stock value (at cost)</span><strong>'+esc(fmtKES(stockCost(c)))+'</strong></div>':'')
-    +'</div>'+(admin?'<p class="sub">Profit per unit: '+esc(fmtKES(c.price-(c.buyingPrice||0)))+'</p>':'')
+    +'</div>'+portionsDetailHTML(c)+(admin?'<p class="sub">Profit per unit: '+esc(fmtKES(c.price-(c.buyingPrice||0)))+'</p>':'')
     +'<div class="actions">'+(admin?'<button class="btn" data-act="shop-card-edit" data-id="'+esc(c.id)+'">Edit product</button>':'')
     +'<button class="btn ghost" data-act="close">Close</button></div></div>';
 }
@@ -1481,7 +1511,7 @@ function productCardHTML(r, ms){
     +'<div class="product-detail"><span>Selling price</span><strong>'+esc(fmtKES(r.price))+'</strong></div>'
     +(admin?'<div class="product-detail"><span>Buying price</span><strong>'+(r.buyingPrice>0?esc(fmtKES(r.buyingPrice)):'Not set')+'</strong></div>'
       +'<div class="product-detail"><span>Stock value (at cost)</span><strong>'+esc(fmtKES(stockCost(r)))+'</strong></div>':'')
-    +'</div>'
+    +'</div>'+portionsDetailHTML(r)
     +(ms?'<div class="pactions"><button class="btn ghost small" data-act="stock-add" '+attr+'>Add stock</button>'
       +(admin?'<button class="btn small" data-act="edit-cereal" data-id="'+esc(r.id)+'">Edit</button>':'')+'</div>':'')
     +'</article>';
@@ -1836,6 +1866,7 @@ function landCardHTML(l,fin){
 
 /* ----- Farm costs page: expandable list of sections, each with cards ----- */
 const ACC_ICONS={
+  "sm-stock":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg>',
   "sm-milk":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1 4 3 3v11H6V10l3-3z"/><path d="M6 13h12"/></svg>',
   "sm-sales":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3s6 6.5 6 11a6 6 0 01-12 0c0-4.5 6-11 6-11z"/></svg>',
   "sm-shop":'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l1.5-5h15L21 9"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>',
@@ -1973,6 +2004,7 @@ function renderDaily(){
       +(inShop?'<div class="field"><label for="s-product-search">Product</label><div class="combo" id="s-product-combo"><input type="search" id="s-product-search" placeholder="Search or choose a product…" autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="s-product-menu"><button type="button" class="combo-caret" data-act="toggle-product-menu" aria-label="Show products" tabindex="-1">▾</button><div class="combo-menu" id="s-product-menu" role="listbox" hidden></div></div></div>':'')
       +'<div class="field"><label for="s-qty">Quantity <span class="hint" id="s-unit"></span></label><input type="number" id="s-qty" inputmode="decimal" min="0" step="any" placeholder="0"></div>'
       +'<div class="field"><label for="s-time">Time of sale</label><input type="time" id="s-time"></div></div>'
+      +'<div id="sale-portions"></div>'
       +'<div class="extralines" id="sale-extra"></div>'
       +'<button type="button" class="btn ghost small" data-act="add-sale-line" style="margin-top:12px">+ Add sale at a different price</button>'
       +'<div class="field" id="receipt-field" hidden style="margin-top:14px">'+receiptFieldHTML()+'</div>'
@@ -1982,7 +2014,7 @@ function renderDaily(){
     el.innerHTML=hdr+(inShop?formHTML+'<div id="dailybody"></div>':farmMilkSalesHTML(formHTML,allocHTML));
     $("#dailydate").value=state.salesDate;
     $("#s-qty").value=state.sale.qty; $("#s-time").value=state.sale.time;
-    renderExtraLines();
+    renderExtraLines(); renderPortionPicker();
     el.dataset.built=key;
   }
   ensureMonth(monthOf(state.salesDate));
@@ -2161,12 +2193,37 @@ function renderExtraLines(){
     +'<div class="grid2"><div class="field"><label for="xq-'+i+'">Quantity <span class="hint">('+esc(word)+')</span></label><input type="number" id="xq-'+i+'" data-xl="'+i+'" data-xf="qty" inputmode="decimal" min="0" step="any" placeholder="0" value="'+esc(l.qty)+'"></div>'
     +'<div class="field"><label for="xp-'+i+'">Price per '+esc(word)+' <span class="hint">(KES)</span></label><input type="number" id="xp-'+i+'" data-xl="'+i+'" data-xf="price" inputmode="decimal" min="0" step="any" placeholder="'+(p?esc(p.price):"0")+'" value="'+esc(l.price)+'"></div></div></div>').join("");
 }
+function renderPortionPicker(){
+  const box=$("#sale-portions"); if(!box) return;
+  const p=selectedProduct(), list=p&&p.kind!=="milk"?portionsFor(p.id):[];
+  if(!list.length){ box.innerHTML=""; return; }
+  const sel=state.sale.portions;
+  box.innerHTML='<div class="rc-label" style="margin-top:14px">Quick sizes <span class="hint">(tap to add, each has its own price)</span></div>'
+    +'<div class="chips">'+list.map(q=>'<button type="button" class="chipbtn" data-act="add-portion" data-id="'+esc(q.id)+'">'+esc(q.label)+' · '+esc(fmtKES(q.price))+'</button>').join("")+'</div>'
+    +(sel.length?'<div class="plines">'+sel.map(x=>{
+        const q=list.find(z=>z.id===x.id); if(!q) return "";
+        return '<div class="pline"><div class="pl-name"><b>'+esc(q.label)+'</b><span>'+esc(fmtKES(q.price))+' each</span></div>'
+          +'<div class="stepper"><button type="button" data-act="portion-dec" data-id="'+esc(q.id)+'" aria-label="One less '+esc(q.label)+'">−</button><b>'+x.count+'</b><button type="button" data-act="portion-inc" data-id="'+esc(q.id)+'" aria-label="One more '+esc(q.label)+'">+</button></div>'
+          +'<div class="pl-amt">'+esc(fmtKES(q.price*x.count))+'</div></div>';
+      }).join("")+'</div>':'');
+}
+function changePortion(id,delta){
+  const i=state.sale.portions.findIndex(x=>x.id===id);
+  if(i<0){ if(delta>0) state.sale.portions.push({id:id,count:delta}); }
+  else { state.sale.portions[i].count=Math.min(999,state.sale.portions[i].count+delta); if(state.sale.portions[i].count<=0) state.sale.portions.splice(i,1); }
+  renderPortionPicker(); updateSaleInfo();
+}
 // Every line of the sale: the main one at the normal price, then the extra prices
 function saleLines(){
   const p=selectedProduct(), out=[];
   const n=parseFloat(state.sale.qty);
   if(p&&n>0) out.push({qty:n,price:p.price,main:true});
   state.sale.extra.forEach(l=>{ const q=parseFloat(l.qty); if(q>0) out.push({qty:q,price:l.price===""?NaN:parseFloat(l.price),main:false}); });
+  // Portions: weight sold = size x count, priced so quantity x price = the portion price x count
+  if(p) state.sale.portions.forEach(x=>{
+    const q=portionsFor(p.id).find(z=>z.id===x.id);
+    if(q&&x.count>0) out.push({qty:round2(q.size*x.count),price:Math.round(q.price/q.size*10000)/10000,main:false,portion:true,label:q.label,count:x.count});
+  });
   return out;
 }
 function updateSaleInfo(){
@@ -2175,7 +2232,7 @@ function updateSaleInfo(){
   const n=parseFloat(state.sale.qty), word=unitWord(p.unit);
   const isToday=state.salesDate===todayStr();
   $("#s-unit").textContent="("+word+")";
-  const xb=$("#sale-extra"); if(xb&&xb.dataset.prod!==state.sale.product){ xb.dataset.prod=state.sale.product; renderExtraLines(); }
+  const xb=$("#sale-extra"); if(xb&&xb.dataset.prod!==state.sale.product){ xb.dataset.prod=state.sale.product; state.sale.extra=[]; state.sale.portions=[]; renderExtraLines(); renderPortionPicker(); }
   let stockBit="";
   if(p.kind==="milk"&&!isToday){
     stockBit="Past-day milk sale — does not change today's live stock.";
@@ -2226,13 +2283,13 @@ function renderDailyBody(){
     const receiptBtn=x.receipt?'<button class="rcpt-btn" data-act="view-receipt" data-path="'+esc(x.receipt)+'" data-sale="'+esc(x.id)+'" aria-label="View receipt">'+RC_ICON+'Receipt</button>':(x.kind==="milk"?'<span class="pill due">No receipt</span>':"");
     const rm=(y)=>can("remove_sales")?'<button class="btn ghost small" data-act="remove-sale" data-id="'+esc(y.id)+'" aria-label="Remove sale of '+esc(fmtL(y.qty))+' '+unit+' of '+esc(nm)+'">Remove</button>':"";
     if(g.length===1){
-      return '<div class="sale"><div><div class="nm">'+esc(fmtClock(x.ts))+', '+esc(fmtL(x.qty))+' '+unit+' of '+esc(nm)+'</div><div class="meta">at '+esc(fmtKES(x.p))+' a '+unit+'</div></div>'
+      return '<div class="sale"><div><div class="nm">'+esc(fmtClock(x.ts))+', '+esc(lineQty(x))+' of '+esc(nm)+'</div><div class="meta">at '+esc(x.pl?lineAt(x):fmtKES(x.p)+' a '+unit)+'</div></div>'
         +'<div class="saleamt">'+esc(fmtKES(x.qty*x.p))+receiptBtn+rm(x)+'</div></div>';
     }
     const q=g.reduce((a,y)=>a+y.qty,0), amt=g.reduce((a,y)=>a+y.qty*y.p,0);
     return '<div class="sale merged"><div class="mhead"><div><div class="nm">'+esc(fmtClock(x.ts))+', '+esc(fmtL(q))+' '+unit+' of '+esc(nm)+'</div><div class="meta">'+g.length+' prices, one receipt</div></div>'
       +'<div class="saleamt"><b>'+esc(fmtKES(amt))+'</b>'+receiptBtn+'</div></div>'
-      +'<div class="mlines">'+g.map(y=>'<div class="mline"><span>'+esc(fmtL(y.qty))+' '+unit+' at '+esc(fmtKES(y.p))+'</span><span class="mamt">'+esc(fmtKES(y.qty*y.p))+'</span>'+rm(y)+'</div>').join("")+'</div></div>';
+      +'<div class="mlines">'+g.map(y=>'<div class="mline"><span>'+esc(lineQty(y))+' at '+esc(lineAt(y))+'</span><span class="mamt">'+esc(fmtKES(y.qty*y.p))+'</span>'+rm(y)+'</div>').join("")+'</div></div>';
   }).join("")+'</div>';
   html+='<h3 class="sec">Totals by product</h3><div class="scroll"><table><thead><tr><th>Product</th><th>Quantity sold</th><th>Amount</th></tr></thead><tbody>'
     +Object.keys(agg).map(k=>{ const a=agg[k]; return '<tr><td>'+esc(a.name)+'</td><td>'+fmtL(a.qty)+' '+a.unit+'</td><td>'+fmtKES(a.amt)+'</td></tr>'; }).join("")
@@ -2245,7 +2302,7 @@ async function recordSaleFromForm(){
   const isToday=state.salesDate===todayStr();
   const fail=m=>{ errEl.textContent=m; errEl.hidden=false; };
   if(!p) return fail("Choose a product.");
-  if(!(n>0)) return fail("Enter the quantity sold.");
+  if(state.sale.qty!==""&&!(n>0)) return fail("Enter a valid quantity.");
   if(n>MAX_KG) return fail("That quantity is too large.");
   for(let i=0;i<state.sale.extra.length;i++){
     const l=state.sale.extra[i], q=parseFloat(l.qty), pr=l.price===""?NaN:parseFloat(l.price);
@@ -2254,7 +2311,8 @@ async function recordSaleFromForm(){
     if(q>MAX_KG) return fail("That quantity is too large.");
     if(!(pr>=0&&pr<=10000000)) return fail("Enter the price for each extra price line (0 or more).");
   }
-  const lines=saleLines().map(l=>({qty:round2(l.qty),price:l.main?null:round2(l.price)}));
+  const lines=saleLines().map(l=>({qty:round2(l.qty),price:l.main?null:(l.portion?l.price:round2(l.price)),pl:l.label||"",pc:l.count||0}));
+  if(!lines.length) return fail(p.kind==="milk"?"Enter the quantity sold.":"Enter the quantity sold, or tap a size.");
   const totalQty=lines.reduce((a,l)=>a+l.qty,0);
   // Stock check: always for shop products; for milk only when recording for today
   // (past-day milk sales do not touch today's live stock balance)
@@ -2289,12 +2347,12 @@ async function recordSaleFromForm(){
     await run(sb.rpc("record_sale_lines",{
       p_kind:p.kind,
       p_cereal_id:p.id,
-      p_lines:lines.map(l=>l.price==null?{qty:l.qty}:{qty:l.qty,price:l.price}),
+      p_lines:lines.map(l=>{ const o={qty:l.qty}; if(l.price!=null) o.price=l.price; if(l.pl){ o.portion_label=l.pl; o.portion_count=l.pc; } return o; }),
       p_sold_at:when.toISOString(),
       p_receipt_path:receiptPath,
       p_pack_id:null
     }));
-    state.sale.extra=[]; renderExtraLines();
+    state.sale.extra=[]; state.sale.portions=[]; renderExtraLines(); renderPortionPicker();
     state.sale.qty=""; state.sale.time=nowClock(); state.sale.query=""; state.sale.open=false; state.sale.hi=0;
     if($("#s-qty")) $("#s-qty").value="";
     if($("#s-time")) $("#s-time").value=state.sale.time;
@@ -2369,7 +2427,7 @@ function receiptViewerHTML(s){
   const unit=x?productUnit(x):"";
   const lines=x?(x.g?state.sales.filter(v=>v.g===x.g):[x]):[];
   const rows=x?'<div class="rcpt-rows"><div><span>Item</span><b>'+esc(productName(x))+'</b></div>'
-    +lines.map(y=>'<div><span>'+esc(fmtL(y.qty))+' '+esc(unit)+' at '+esc(fmtKES(y.p))+'</span><b>'+esc(fmtKES(y.qty*y.p))+'</b></div>').join("")
+    +lines.map(y=>'<div><span>'+esc(lineQty(y))+' at '+esc(lineAt(y))+'</span><b>'+esc(fmtKES(y.qty*y.p))+'</b></div>').join("")
     +'<div class="tot"><span>Total</span><b>'+esc(fmtKES(lines.reduce((a,y)=>a+y.qty*y.p,0)))+'</b></div></div>':'';
   const body=s.loading ? '<div class="rcpt-state"><div class="spin" aria-hidden="true"></div><span>Loading receipt…</span></div>'
     : s.err ? '<div class="error" style="margin:0 20px 16px">Couldn\'t open the receipt. '+esc(s.err)+'</div>'
@@ -2582,6 +2640,7 @@ function infoCardHTML(title,formula,lines){
 function summaryInfoHTML(){
   const fin=canSeeCosts();
   const cards=[
+    infoCardHTML("Out of stock","Shop products with no stock left",["Shows every product whose stock is 0, with the date it last sold and a button to add stock."]),
     infoCardHTML("Milk produced","Litres per cow per day × the milk price on that day",
       ["Shown per day (bar chart) and per cow (table).","The herd value is the sum of every cow's value for the month."]),
     infoCardHTML("Milk sales","Quantity sold × selling price, for each sale",
@@ -2660,6 +2719,18 @@ function renderSummary(){
   const total=round2(perDay.reduce((a,b)=>a+b,0));
 
   const secs=[];
+  // Out of stock (shop products)
+  if(canSeeShop()){
+    const out=state.cereals.filter(c=>c.qty<=0).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+    const lastSold={}; state.sales.forEach(x=>{ if(x.kind==="cereal"&&x.cerealId&&(!lastSold[x.cerealId]||x.d>lastSold[x.cerealId])) lastSold[x.cerealId]=x.d; });
+    const ms=can("manage_stock");
+    const sb2=out.length?'<div class="cardgrid" style="margin-top:12px">'+out.map(c=>'<article class="fcard"><div class="fcard-top"><div><div class="nm">'+esc(c.name)+'</div><div class="meta">Sold by '+esc(unitWord(c.unit))+'</div></div><span class="pill due">Out of stock</span></div>'
+        +'<div class="fdesc">Selling price '+esc(fmtKES(c.price))+' per '+esc(unitWord(c.unit))+'</div>'
+        +'<div class="fdesc">'+(lastSold[c.id]?'Last sold '+esc(fmtDate(lastSold[c.id],{day:"numeric",month:"short"})):'No sales in the months loaded')+'</div>'
+        +(ms?'<div class="fcard-acts"><button class="btn small" data-act="stock-add" data-kind="cereal" data-id="'+esc(c.id)+'">Add stock</button></div>':'')+'</article>').join("")+'</div>'
+      :'<div class="emptycard">Every shop product is in stock.</div>';
+    secs.push(accItemHTML("sm-stock","Out of stock",out.length?out.length+(out.length===1?" product":" products")+" need restocking":"Everything is in stock",sb2));
+  }
   // Milk produced
   let body;
   if(total<=0){
@@ -2855,7 +2926,17 @@ function formHTML(c){
 }
 
 const UNITS=[["kg","Kilograms (kg)"],["litre","Litres"],["piece","Pieces"],["tray","Trays"],["bag","Bags"],["bunch","Bunches"],["packet","Packets"]];
+function portionRowsHTML(){
+  const rows=(state.dlg&&state.dlg.portions)||[];
+  if(!rows.length) return '<p class="sub" style="margin:0">No sizes added. The product sells by its normal price per unit.</p>';
+  return '<div class="prow head"><span>Name</span><span>Amount</span><span>Price (KES)</span><span></span></div>'
+    +rows.map((r,i)=>'<div class="prow"><input type="text" data-pi="'+i+'" data-pf="label" maxlength="40" placeholder="1/4 kg" value="'+esc(r.label)+'" aria-label="Size name">'
+      +'<input type="number" data-pi="'+i+'" data-pf="size" inputmode="decimal" min="0" step="any" placeholder="0.25" value="'+esc(r.size)+'" aria-label="Amount">'
+      +'<input type="number" data-pi="'+i+'" data-pf="price" inputmode="decimal" min="0" step="any" placeholder="60" value="'+esc(r.price)+'" aria-label="Price">'
+      +'<button type="button" class="xdel" data-act="remove-portion-row" data-i="'+i+'" aria-label="Remove this size">×</button></div>').join("");
+}
 function cerealFormHTML(c){
+  if(state.dlg&&state.dlg.portions===undefined) state.dlg.portions=c?portionsFor(c.id).map(p=>({id:p.id,label:p.label,size:String(p.size),price:String(p.price)})):[];
   const unit=(c&&c.unit)||"kg";
   return '<div class="dlg"><h2 style="margin-bottom:14px">'+(c?"Edit product":"Add product")+'</h2><form id="cerealform" novalidate><div class="grid2">'
     +'<div class="field full"><label for="c-name">Product name</label><input type="text" id="c-name" maxlength="60" value="'+esc(c&&c.name)+'" placeholder="Maize, beans, rice, soap"></div>'
@@ -2863,6 +2944,10 @@ function cerealFormHTML(c){
     +'<div class="field"><label for="c-buying">Buying price per unit <span class="hint">(KES)</span></label><input type="number" id="c-buying" inputmode="decimal" min="0" step="any" value="'+esc(c&&c.buyingPrice||0)+'"></div>'
     +'<div class="field"><label for="c-price">Selling price per unit <span class="hint">(KES)</span></label><input type="number" id="c-price" inputmode="decimal" min="0" step="any" value="'+esc(c&&c.price)+'"></div>'
     +'<div class="field"><label for="c-qty">Quantity remaining</label><input type="number" id="c-qty" inputmode="decimal" min="0" step="any" value="'+esc(c?c.qty:0)+'"></div>'
+    +'<div class="field full"><label>Sizes and prices <span class="hint">(optional)</span></label>'
+    +'<p class="sub" style="margin:0 0 8px">For products sold in set amounts that carry their own price, for example 1/4 kg for KES 60 when a whole kg is KES 220. Selling a size lowers the single stock by that amount.</p>'
+    +'<div id="portion-rows">'+portionRowsHTML()+'</div>'
+    +'<div class="inlinebtns"><button type="button" class="btn ghost small" data-act="add-portion-row">+ Add size</button><button type="button" class="btn ghost small" data-act="quick-portions">Add ¼, ½, ¾ and 1</button></div></div>'
     +'</div><p class="sub" style="margin-top:12px">Enter the amount you have now. Sales lower it automatically, so change it only to restock or correct a count. Admins set the selling price here; a new price applies to future sales only.</p>'
     +'<div class="error" id="formerr" role="alert" hidden></div>'
     +'<div class="actions">'+(c?'<button type="button" class="btn danger" data-act="ask-delete-cereal">Delete product</button>':"")
@@ -3064,6 +3149,19 @@ async function deleteCow(){
   }
 }
 
+async function savePortions(cid,rows){
+  const old=cid?portionsFor(cid):[];
+  if(!rows.length&&!old.length) return;
+  if(!cid) throw new Error("The product was saved but its sizes could not be linked. Open the product and add them again.");
+  const keep=rows.filter(r=>r.id).map(r=>r.id), drop=old.filter(p=>keep.indexOf(p.id)<0).map(p=>p.id);
+  if(drop.length) await run(sb.from("product_portions").delete().in("id",drop));
+  for(let i=0;i<rows.length;i++){
+    const r=rows[i], vals={label:String(r.label).trim(),size:round2(parseFloat(r.size)),price:round2(parseFloat(r.price)),sort_order:i};
+    if(r.id) await run(sb.from("product_portions").update(vals).eq("id",r.id));
+  }
+  const news=rows.filter(r=>!r.id).map(r=>({cereal_id:cid,label:String(r.label).trim(),size:round2(parseFloat(r.size)),price:round2(parseFloat(r.price)),sort_order:rows.indexOf(r)}));
+  if(news.length) await run(sb.from("product_portions").insert(news));
+}
 async function saveCereal(){
   const btn=document.getElementById("cerealsave");
   const g=id=>document.getElementById(id).value.trim();
@@ -3075,11 +3173,23 @@ async function saveCereal(){
   if(!(buyingPrice>=0&&buyingPrice<=MAX_KG)) return showErr("formerr","Enter a buying price of 0 or more.");
   if(!(price>0&&price<=MAX_KG)) return showErr("formerr","Enter a selling price per unit above 0, for example 120.");
   if(!(qty>=0&&qty<=1e7)) return showErr("formerr","Enter the quantity remaining, 0 or more.");
+  const prow=((state.dlg&&state.dlg.portions)||[]).filter(r=>String(r.label||"").trim()||String(r.size||"").trim()||String(r.price||"").trim());
+  const seen={};
+  for(const r of prow){
+    const lb=String(r.label||"").trim(), sz=parseFloat(r.size), pr=parseFloat(r.price);
+    if(!lb||lb.length>40) return showErr("formerr","Give each size a name, like 1/4 kg.");
+    if(!(sz>0&&sz<=100000)) return showErr("formerr","Enter the amount for “"+lb+"”, above 0.");
+    if(!(pr>=0&&pr<=MAX_KG)) return showErr("formerr","Enter the price for “"+lb+"”.");
+    if(seen[lb.toLowerCase()]) return showErr("formerr","“"+lb+"” is listed twice.");
+    seen[lb.toLowerCase()]=1;
+  }
   document.getElementById("formerr").hidden=true; btn.disabled=true; btn.textContent="Saving…";
   const row={name:name,unit:unit,buying_price:round2(buyingPrice),price_per_kg:round2(price),qty_kg:round2(qty)};
   try{
+    let cid=editing&&editing.id;
     if(editing) needRows(await run(sb.from("cereals").update(row).eq("id",editing.id).select("id")));
-    else await run(sb.from("cereals").insert(row));
+    else { const ins=await run(sb.from("cereals").insert(row).select("id")); cid=ins&&ins[0]&&ins[0].id; }
+    await savePortions(cid,prow);
     await loadCore();
     closeDlg(); toast("Product saved"); scheduleRender();
   }catch(e){
@@ -3180,6 +3290,19 @@ document.addEventListener("click",e=>{
     case "remove-sale": removeSale(a.dataset.id); break;
     case "view-receipt": viewReceipt(a.dataset.path,a.dataset.sale); break;
     case "receipt-clear": setReceiptFile(null); break;
+    case "add-portion": changePortion(a.dataset.id,1); break;
+    case "portion-inc": changePortion(a.dataset.id,1); break;
+    case "portion-dec": changePortion(a.dataset.id,-1); break;
+    case "add-portion-row": if(state.dlg&&state.dlg.portions){ state.dlg.portions.push({label:"",size:"",price:""}); $("#portion-rows").innerHTML=portionRowsHTML(); } break;
+    case "remove-portion-row": if(state.dlg&&state.dlg.portions){ state.dlg.portions.splice(Number(a.dataset.i),1); $("#portion-rows").innerHTML=portionRowsHTML(); } break;
+    case "quick-portions": if(state.dlg&&state.dlg.portions){
+      const un=unitWord(($("#c-unit")||{}).value||"kg"), per=parseFloat(($("#c-price")||{}).value);
+      [[0.25,"1/4"],[0.5,"1/2"],[0.75,"3/4"],[1,"1"]].forEach(f=>{
+        const label=f[1]+" "+un;
+        if(!state.dlg.portions.some(r=>String(r.label).trim().toLowerCase()===label)) state.dlg.portions.push({label:label,size:String(f[0]),price:per>0?String(Math.round(per*f[0])):""});
+      });
+      $("#portion-rows").innerHTML=portionRowsHTML();
+    } break;
     case "summary-info": state.dlg={mode:"summary-info"}; renderDialog(); openDlg(); break;
     case "add-sale-line": if(state.sale.extra.length<9){ state.sale.extra.push({qty:"",price:""}); renderExtraLines(); const f=$("#xq-"+(state.sale.extra.length-1)); if(f) f.focus(); } break;
     case "remove-sale-line": state.sale.extra.splice(Number(a.dataset.i),1); renderExtraLines(); updateSaleInfo(); break;
@@ -3268,6 +3391,7 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("input",e=>{
   const t=e.target; if(!t.closest) return;
+  if(t.dataset&&t.dataset.pf!==undefined&&state.dlg&&state.dlg.portions){ const r=state.dlg.portions[Number(t.dataset.pi)]; if(r) r[t.dataset.pf]=t.value; return; }
   const inp=t.closest("#logbody input[data-cow]");
   if(inp){
     state.draft[state.date+"|"+inp.dataset.cow]=inp.value;
